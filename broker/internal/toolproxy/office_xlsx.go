@@ -120,6 +120,7 @@ func newXLSXExtractHandler(cfg Config) Handler {
 		// result but never blocks/alters it.
 		content, _ := out["content"].(string)
 		annotateInjectionFlags(out, content)
+		capResultText(out, "content")
 		return out, 1, nil
 	}
 }
