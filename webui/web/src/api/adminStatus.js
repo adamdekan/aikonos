@@ -5,8 +5,8 @@ import { useUserStore } from "../store/user.js";
 export async function refreshAdminStatus() {
   const store = useUserStore();
   try {
-    const result = await get("/admin/assignments");
-    store.isAdmin            = !result.forbidden;
+    const result = await get("/user/access");
+    store.isAdmin            = result.tenantAdmin === true;
     store.adminStatusUnknown = false;
   } catch (err) {
     // Transport failure (network error, 5xx, timeout) — not a definitive deny.

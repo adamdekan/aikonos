@@ -135,6 +135,7 @@ async function setup() {
   const { privateKey, jwk } = await makeKey();
   const clients: BrokerClients = Object.create(BrokerClients.prototype);
   const south: SouthClient = Object.create(SouthClient.prototype);
+  const saved: { grant: string; messages: { role: string; text?: string; error?: string | null; stopped?: boolean }[] }[] = [];
   const hooks = { beforeAgent: async () => {}, blocked: false };
   Object.assign(south, {
     getAgentSpec: async () => ({ found: false }),
@@ -143,12 +144,24 @@ async function setup() {
       return { agentId: "00000000-0000-4000-8000-0000000000de", isDefault: true };
     },
     listUserAgentSkills: async () => ({ bundles: [] }),
+    saveChatAnswer: async (req: { tenantId: string; answerGrant: string; messages: Uint8Array }) => {
+      saved.push({ grant: req.answerGrant, messages: JSON.parse(Buffer.from(req.messages).toString()) });
+      return { saved: true };
+    },
   });
   clients.south = south;
   clients.north = {
-    mintSessionGrant: async () => {
+    // Like the broker: an answer grant only for a session and turn, named by both.
+    mintSessionGrant: async (req: { userId: string; sessionId?: string; turnId?: string }) => {
       if (hooks.blocked) throw Object.assign(new Error("user is blocked"), { code: 7, details: "user is blocked" });
-      return { ownerGrant: "grant-test" };
+      return {
+        ownerGrant: "grant-test",
+        answerGrant: req.sessionId && req.turnId ? `${req.userId}/${req.sessionId}/${req.turnId}` : "",
+      };
+    },
+    getMyAccess: async (req: { userId: string }) => {
+      if (hooks.blocked) throw Object.assign(new Error("user is blocked"), { code: 7, details: "user is blocked" });
+      return { tenantAdmin: req.userId === USER_SUB };
     },
   } as unknown as BrokerClients["north"];
 
@@ -188,7 +201,7 @@ async function setup() {
     await app.close();
     supervisor.dispose();
   };
-  return { call, post, lookup, close, started, hooks };
+  return { call, post, lookup, close, started, hooks, saved };
 }
 
 async function until(cond: () => boolean): Promise<void> {
@@ -323,6 +336,81 @@ test("a run that is not resumable is not listed", async () => {
     await t.post("/agui", { prompt: "hello", threadId: "th1" });
     await until(() => t.started.length === 1);
     assert.equal(await t.lookup(), null);
+  } finally {
+    await t.close();
+  }
+});
+
+const SESSION = "11111111-1111-4111-8111-111111111111";
+const TURN = "22222222-2222-4222-8222-222222222222";
+const TURN_BODY = { prompt: "hello", threadId: "th1", resumable: true, session_id: SESSION, turnId: TURN };
+
+test("an answer finished with no page open is filed, once, under its owner's grant", async () => {
+  const t = await setup();
+  try {
+    const page = new AbortController();
+    await t.post("/agui", TURN_BODY, { signal: page.signal });
+    await until(() => t.started.length === 1);
+    assert.equal((await t.lookup() as { turnId?: string }).turnId, TURN);
+    page.abort();
+    await new Promise((r) => setTimeout(r, 50));
+    t.started[0].emit({ kind: "text_delta", delta: "forty-" });
+    t.started[0].emit({ kind: "text_delta", delta: "two" });
+    assert.equal(t.saved.length, 0);
+    t.started[0].finish();
+    await until(() => t.saved.length === 1);
+    assert.equal(t.saved[0].grant, `${USER_SUB}/${SESSION}/${TURN}`);
+    assert.deepEqual(t.saved[0].messages.map((m) => [m.role, m.text, m.error]), [["assistant", "forty-two", null]]);
+  } finally {
+    await t.close();
+  }
+  assert.equal(t.saved.length, 1);
+});
+
+test("Stop and a gateway shutdown file what there was", async () => {
+  const t = await setup();
+  await t.post("/agui", TURN_BODY);
+  await until(() => t.started.length === 1);
+  t.started[0].emit({ kind: "text_delta", delta: "par" });
+  await t.post("/chat-runs/stop", { threadId: "th1" });
+  assert.deepEqual([t.saved[0].messages[0].text, t.saved[0].messages[0].stopped], ["par", true]);
+
+  await t.post("/agui", TURN_BODY);
+  await until(() => t.started.length === 2);
+  t.started[1].emit({ kind: "text_delta", delta: "tial" });
+  await t.close();
+  assert.equal(t.saved.length, 2);
+  assert.equal(t.saved[1].messages[0].text, "tial");
+  assert.match(t.saved[1].messages[0].error ?? "", /server restarted/);
+});
+
+test("nothing is filed for a run that did not ask for it, or asked with malformed ids", async () => {
+  const t = await setup();
+  try {
+    for (const change of [{ resumable: undefined }, { turnId: undefined }, { turnId: "../x" }, { session_id: "../x" }, { turnId: 7 }]) {
+      const n = t.started.length;
+      await t.post("/agui", { ...TURN_BODY, ...change });
+      await until(() => t.started.length === n + 1);
+      t.started[n].emit({ kind: "text_delta", delta: "x" });
+      t.started[n].finish();
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(t.saved.length, 0);
+  } finally {
+    await t.close();
+  }
+});
+
+test("GET /user/access says whether the caller is an admin, without a 403 for a member", async () => {
+  const t = await setup();
+  try {
+    assert.deepEqual(await (await t.call("/user/access")).json(), { tenantAdmin: true });
+    const member = await t.call("/user/access", { as: "mallory" });
+    assert.equal(member.status, 200);
+    assert.deepEqual(await member.json(), { tenantAdmin: false });
+    assert.equal((await t.call("/user/access", { as: "nobody" })).status, 401);
+    t.hooks.blocked = true;
+    assert.equal((await t.call("/user/access")).status, 403);
   } finally {
     await t.close();
   }

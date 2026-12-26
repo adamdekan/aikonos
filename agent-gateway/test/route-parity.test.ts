@@ -149,6 +149,7 @@ const EXPECTED_ROUTES = [
   "GET /sessions/:id/usage",
   "GET /skills",
   "GET /skills/transfers/:envelopeId",
+  "GET /user/access",
   "GET /user/skill-bundles",
   "GET /user/skills",
   "GET /workflows",

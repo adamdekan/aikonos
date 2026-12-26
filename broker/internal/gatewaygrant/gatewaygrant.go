@@ -52,6 +52,9 @@ const (
 	KindExternal    = "external"
 	KindWorkflow    = "workflow"
 	KindLegacy      = "legacy"
+	// KindAnswer lets the gateway file one finished chat answer (SaveChatAnswer);
+	// its GrantID names the session and turn. No other RPC accepts it.
+	KindAnswer = "answer"
 	// KindDelegated stamps a task run on a delegation envelope (AG-11); it is a
 	// task obo_kind only, never a grant kind.
 	KindDelegated = "delegated"
@@ -60,7 +63,8 @@ const (
 // Grant is the on-behalf-of context a token carries. Subject is the human the
 // run acts for ("" for a service run); Actor is the agent UUID ("" when
 // unknown). GrantID names the standing authority behind the grant: the
-// scheduled_runs id for KindScheduled, the api_keys id for KindExternal.
+// scheduled_runs id for KindScheduled, the api_keys id for KindExternal,
+// "<session>/<turn>" for KindAnswer.
 type Grant struct {
 	TenantID string
 	Subject  string

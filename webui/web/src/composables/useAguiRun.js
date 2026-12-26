@@ -2,6 +2,7 @@ import { ref } from "vue";
 import { runAgui } from "../api/agui.js";
 import { findRun, attachRun, stopRuns } from "../api/chatRuns.js";
 import { useToast } from "../components/ui/useToast.js";
+import { uuid } from "../lib/uuid.js";
 import { usePrefsStore } from "../store/prefs.js";
 
 // The gateway sends at least a ping every 15 s. This long without a byte means
@@ -11,6 +12,8 @@ const SILENCE_CHECK_MS = 5_000;
 // Waits before each attempt to pick a run up again: about a minute in all.
 const RETRY_DELAYS_MS = [0, 1000, 2000, 4000, 8000, 15000, 15000, 15000];
 const LOOKUP_TIMEOUT_MS = 10_000;
+// A message is sent once it is saved, or after this long.
+const SAVE_WAIT_MS = 5_000;
 const STOP_RETRY_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
 
 const LOST_ERROR = {
@@ -69,7 +72,7 @@ export function createMessageHelpers(messages, chatStore) {
 // one-time /approvals check fired on RUN_STARTED as a safety net for a dropped
 // aikonos.approval.request SSE frame (F37 follow-up). stopPolling/resetApprovals:
 // from useApprovals.
-// maybeCreateSession/persistSessionMessages: from useSessionLifecycle.
+// maybeCreateSession/persistSessionMessages/readSavedMessages: from useSessionLifecycle.
 // pendingDelegation: ref from useDelegation — submit() routes @-mention delegation there.
 // pendingEnvelopeId: optional ref<string> — the inbox delegation this chat handles
 // (AG-17). Every run of that chat sends it, so the delegation's limits (AG-11)
@@ -90,6 +93,7 @@ export function useAguiRun({
   resetApprovals,
   maybeCreateSession,
   persistSessionMessages,
+  readSavedMessages,
   pendingDelegation,
   pendingEnvelopeId = null,
 }) {
@@ -103,7 +107,9 @@ export function useAguiRun({
   // The run this view shows, or null. `over` is set once it has a verdict, was
   // stopped, or the view moved to another chat; nothing it still sends counts.
   // A user message is `open` until its run is over: saved with the session, it
-  // tells a reloaded page that an answer is due.
+  // tells a reloaded page that an answer is due. Its value is the turn id: the
+  // server files the answer in the session itself, but only while the message
+  // with that id is still open (broker/internal/broker/chat_answer.go).
   let current = null;
 
   function begin() {
@@ -397,7 +403,22 @@ export function useAguiRun({
   // one of this chat whose answer is already here.
   function answersOpenMessage(list, found) {
     const at = openIndex(list);
+    if (at >= 0 && found.turnId) return list[at].open === found.turnId;
     return at >= 0 && list[at].text === found.prompt && !list.slice(0, at).some((m) => m.runId === found.runId);
+  }
+
+  // The server may have filed the answer while this page was away. Takes it over
+  // from the saved session; false when the message there still waits, too.
+  async function takeSavedAnswer(run) {
+    const at = openIndex(run.messages);
+    const saved = await withTimeout(readSavedMessages(), LOOKUP_TIMEOUT_MS);
+    if (run.over) return true;
+    const asked = saved?.[at];
+    if (asked?.role !== "user" || asked.open || asked.text !== run.messages[at].text || saved.length <= at + 1) return false;
+    run.messages.splice(at, run.messages.length, ...saved.slice(at));
+    release(run);
+    chatStore.persist();
+    return true;
   }
 
   // The connection is gone but the run may not be: find it and follow it again.
@@ -418,6 +439,11 @@ export function useAguiRun({
       }
       if (run.over) return;
       if (!found || !answersOpenMessage(run.messages, found)) {
+        try {
+          if (await takeSavedAnswer(run)) return;
+        } catch {
+          continue; // not known to be gone while the session cannot be read
+        }
         lost = "gone";
         break;
       }
@@ -435,10 +461,11 @@ export function useAguiRun({
     msg.error = LOST_ERROR[lost];
     msg.lost = lost;
     // An unreachable run stays open: a reload, or Reconnect, looks for it again.
+    // The saved session is left alone then: the server may have filed the answer.
     if (lost === "gone") closeOpen(run.messages);
     release(run);
     chatStore.persist();
-    persistSessionMessages();
+    if (lost === "gone") persistSessionMessages();
   }
 
   // Picks up the run of the chat just opened (reload, session switch), if any.
@@ -451,7 +478,7 @@ export function useAguiRun({
       // was saved. Best effort: a failure leaves the chat as it is.
       const found = await withTimeout(findRun(thread), LOOKUP_TIMEOUT_MS).catch(() => null);
       if (found?.status !== "running" || current || messages.value !== list || list.some((m) => m.runId === found.runId)) return;
-      list.push({ role: "user", text: found.prompt, open: true });
+      list.push({ role: "user", text: found.prompt, open: found.turnId ?? true });
     }
     await follow(begin());
   }
@@ -524,15 +551,15 @@ export function useAguiRun({
     closeOpen(run.messages);
     addUser(text);
     const userMsg = run.messages[run.messages.length - 1];
-    userMsg.open = true;
+    userMsg.open = uuid();
     // Sending it again must run the same skill.
     if (skillName) userMsg.skillName = skillName;
     chatStore.persist();
 
-    // Create session file on the first user message of a new conversation; save
-    // a follow-up now, so a reload during its answer still shows it.
+    // Save the message before sending it (a new conversation gets its session
+    // file here): the server can only file an answer to a message that is there.
     if (chatStore.activeSessionId === null) await maybeCreateSession(text);
-    else persistSessionMessages();
+    else await withTimeout(persistSessionMessages(), SAVE_WAIT_MS).catch(() => {});
     if (run.over) return;
 
     const history = priorMessages
@@ -554,6 +581,7 @@ export function useAguiRun({
         signal,
         // The run outlives this connection; stop() ends it.
         resumable: true,
+        turnId: userMsg.open,
         // Spend attribution only — null
         // until maybeCreateSession above promotes the draft buffer, which is why
         // it is read after that await rather than at the top of runChat.

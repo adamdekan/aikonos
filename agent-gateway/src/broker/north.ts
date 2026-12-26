@@ -130,6 +130,8 @@ import type {
   ListAlertsRequest,
   ListAlertsResponse,
   ListMyAgentsRequest,
+  GetMyAccessRequest,
+  GetMyAccessResponse,
   GetMyDefaultAgentRequest,
   SetMyDefaultAgentRequest,
   MyDefaultAgent,
@@ -673,6 +675,10 @@ export class NorthClient {
   }
 
   // AG-01: the caller's default-agent setting ("" = the tenant default agent).
+  getMyAccess(req: GetMyAccessRequest, token?: string): Promise<GetMyAccessResponse> {
+    return unary((r, m, o, cb) => this.client.getMyAccess(r, m, o, cb), req, bearer(token));
+  }
+
   getMyDefaultAgent(req: GetMyDefaultAgentRequest, token?: string): Promise<MyDefaultAgent> {
     return unary((r, m, o, cb) => this.client.getMyDefaultAgent(r, m, o, cb), req, bearer(token));
   }
@@ -916,9 +922,14 @@ export class NorthClient {
   }
 
   // F171: the owner grant an interactive session presents on its south reads,
-  // minted for the bearer's own subject (refused for a blocked user).
-  mintSessionGrant(req: MintSessionGrantRequest, token?: string): Promise<MintSessionGrantResponse> {
-    return unary((r, m, o, cb) => this.client.mintSessionGrant(r, m, o, cb), req, bearer(token));
+  // minted for the bearer's own subject (refused for a blocked user). With
+  // sessionId and turnId, also the grant to file that turn's answer.
+  mintSessionGrant(
+    req: Pick<MintSessionGrantRequest, "tenantId" | "userId"> & Partial<MintSessionGrantRequest>,
+    token?: string,
+  ): Promise<Pick<MintSessionGrantResponse, "ownerGrant"> & Partial<MintSessionGrantResponse>> {
+    const full: MintSessionGrantRequest = { sessionId: "", turnId: "", ...req };
+    return unary((r, m, o, cb) => this.client.mintSessionGrant(r, m, o, cb), full, bearer(token));
   }
 
   getWorkspaceBackend(

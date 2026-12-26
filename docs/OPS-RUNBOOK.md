@@ -61,6 +61,9 @@ and re-create those; the migration cannot tell them from intended ones.
 
 Deploy the broker and the gateway together: a gateway from before this change
 still checks provider limits by hostname, so converted policies do not match it.
+The new web console also asks the gateway, and that asks the broker, who is an
+admin (`GET /user/access`). Against an older gateway or broker, admins do not see
+the admin menu.
 
 ## Upgrading to 0.7.5
 
@@ -438,7 +441,7 @@ sent in the same chat, or when one of these limits is reached:
 |---|---|
 | No page connected to the run | 15 minutes, `AIKONOS_GATEWAY_DETACHED_RUN_TTL_MS` on the gateway; `0` ends a run with its connection |
 | Runs in the background, per user | 3; the oldest is stopped |
-| Finished answer kept for a page that comes back | `AIKONOS_GATEWAY_THREAD_TTL_MS` (30 minutes) |
+| Finished answer kept in memory for a page that comes back | `AIKONOS_GATEWAY_THREAD_TTL_MS` (30 minutes) |
 
 Approvals, access checks, spend caps and the LLM call budget apply as before.
 Only the user who started a run can find, watch or stop it. Closing the tab no
@@ -446,8 +449,17 @@ longer stops a run, so a closed tab can cost up to the first limit. A session th
 expires, unlike a sign-out, does not stop runs either; blocking the user does, at
 the run's next broker call.
 
-Runs are held in the gateway's memory. A gateway restart ends them, and the page
-says so. The Windows app and the external API are unchanged: their runs end when
+When a run ends, the gateway also files the answer in the user's session record
+(`SaveChatAnswer`, audited as `aikonos.chat.answer.persisted`), so it is there
+whenever the chat is reopened. The gateway presents an answer grant the broker
+minted at the start of the run. That grant is good for this user, session and
+message only, for 12 hours, so an answer can still be filed after the user's token
+has expired. It is refused for a blocked user or after a revoke-all. If the broker
+is unreachable, the gateway tries again for about six minutes and logs `chat answer
+could not be saved`. A deleted chat is not brought back.
+
+Runs in progress are held in the gateway's memory. A gateway restart ends them,
+files what they had so far, and the page says so; a crash loses them. The Windows app and the external API are unchanged: their runs end when
 their connection closes.
 
 ### Recreate the whole core stack

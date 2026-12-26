@@ -254,11 +254,22 @@ func (s *SandboxService) CreateGatewayTask(ctx context.Context, req *brokerv1.Cr
 // verifyOwnerGrant requires an owner grant, verifies it with the configured key
 // and v1 policy, and checks it names tenantID. Every rejection is audited
 // (grant_missing / invalid_grant / grant_tenant_mismatch / grant_v1_refused /
-// grant_actor_missing / subject_blocked / grant_revoked / agent_<status>) and returned as
-// PermissionDenied; grant_v1_used is
+// grant_actor_missing / subject_blocked / grant_revoked / agent_<status> /
+// grant_kind_refused) and returned as PermissionDenied; grant_v1_used is
 // logged when a legacy grant is accepted.
 // ponytail: plain log per v1 use; rate-limit per gateway SVID if it gets noisy.
 func (s *SandboxService) verifyOwnerGrant(ctx context.Context, tenantID, token string) (gatewaygrant.Grant, error) {
+	g, err := s.verifyGrant(ctx, tenantID, token)
+	if err == nil && g.Kind == gatewaygrant.KindAnswer {
+		s.emitGrantDenied(ctx, tenantID, g.Owner(), g.Actor, "grant_kind_refused", map[string]any{"kind": g.Kind})
+		return gatewaygrant.Grant{}, status.Error(codes.PermissionDenied, "an answer grant only files a chat answer")
+	}
+	return g, err
+}
+
+// verifyGrant is verifyOwnerGrant for a grant of any kind: its caller must
+// check that the kind is one it accepts.
+func (s *SandboxService) verifyGrant(ctx context.Context, tenantID, token string) (gatewaygrant.Grant, error) {
 	if token == "" {
 		s.emitGrantDenied(ctx, tenantID, "", "", "grant_missing", nil)
 		return gatewaygrant.Grant{}, status.Error(codes.PermissionDenied, "owner grant required")
@@ -376,7 +387,8 @@ func (s *SandboxService) refuseBlockedUser(ctx context.Context, tenantID, user s
 // subject is the OIDC caller, so the gateway can present a grant only for a
 // user with a live session. The north interceptors have already refused a
 // blocked user and a revoked session (AG-06) and audited the call. The grant
-// expires with the bearer it was minted from, never later.
+// expires with the bearer it was minted from, never later. The optional answer
+// grant does outlive it; see chat_answer.go.
 func (s *BrokerService) MintSessionGrant(ctx context.Context, req *brokerv1.MintSessionGrantRequest) (*brokerv1.MintSessionGrantResponse, error) {
 	tenant, user, err := s.callerIdentity(ctx, req.TenantId, req.UserId)
 	if err != nil {
@@ -395,7 +407,13 @@ func (s *BrokerService) MintSessionGrant(ctx context.Context, req *brokerv1.Mint
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "mint owner grant: %v", err)
 	}
-	return &brokerv1.MintSessionGrantResponse{OwnerGrant: g}, nil
+	resp := &brokerv1.MintSessionGrantResponse{OwnerGrant: g}
+	if req.SessionId != "" || req.TurnId != "" {
+		if resp.AnswerGrant, err = mintAnswerGrant(s.deps.GatewayGrantKey, tenant, user, req.SessionId, req.TurnId); err != nil {
+			return nil, err
+		}
+	}
+	return resp, nil
 }
 
 // v2GrantMaxTTL bounds the lifetime assumed for a grant without an issue

@@ -16,6 +16,8 @@ import type {
   ClaimDueScheduledRunsRequest,
   ClaimDueScheduledRunsResponse,
   ReportScheduledRunResultRequest,
+  SaveChatAnswerRequest,
+  SaveChatAnswerResponse,
   ListAccessibleMcpServersRequest,
   ListAccessibleMcpServersResponse,
   ListMcpServerToolsRequest,
@@ -105,6 +107,10 @@ export class SouthClient {
       req,
       new Metadata(),
     ).then(() => undefined);
+  }
+
+  saveChatAnswer(req: SaveChatAnswerRequest): Promise<SaveChatAnswerResponse> {
+    return unary((r, m, o, cb) => this.client.saveChatAnswer(r, m, o, cb), req, new Metadata());
   }
 
   listAccessibleMcpServersForAgent(

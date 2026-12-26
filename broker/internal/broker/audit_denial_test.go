@@ -331,3 +331,34 @@ func TestRequireTenantAdmin_NotAdmin_EmitsDenyAndReturnsPermissionDenied(t *test
 		t.Errorf("context.reason = %q, want %q", reason, "not_admin")
 	}
 }
+
+// GetMyAccess answers the same question as the gate without a denial: the web
+// console asks for every signed-in user, and most are not admins.
+func TestGetMyAccess(t *testing.T) {
+	f := &fakeFGA{admins: map[string]bool{"user:admin@example.com": true}}
+	srv := f.server(t)
+	eng, err := policy.NewEngine(context.Background(), policy.Config{
+		OPAEndpoint: "http://unused", OpenFGAEndpoint: srv.URL, OpenFGAStoreID: "store-1",
+	})
+	if err != nil {
+		t.Fatalf("policy.NewEngine: %v", err)
+	}
+	aud := &capturingAudit{}
+	svc := NewBrokerService(Deps{Logger: zap.NewNop(), Audit: aud, Policy: eng, TenantID: "aikonos-dev"})
+	for user, want := range map[string]bool{"admin@example.com": true, "alice@example.com": false} {
+		resp, err := svc.GetMyAccess(ctxWithIdentity(testTenantUUID, user), &brokerv1.GetMyAccessRequest{TenantId: testTenantUUID})
+		if err != nil || resp.TenantAdmin != want {
+			t.Errorf("%s: tenant_admin=%v err=%v, want %v", user, resp.GetTenantAdmin(), err, want)
+		}
+	}
+	if n := len(aud.ofType("aikonos.broker.admin.access.denied")); n != 0 {
+		t.Errorf("%d denials audited, want none", n)
+	}
+	if _, err := svc.GetMyAccess(ctxWithIdentity(testTenantUUID, "alice@example.com"), &brokerv1.GetMyAccessRequest{UserId: "admin@example.com"}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("asking about someone else: want PermissionDenied, got %v", err)
+	}
+	srv.Close()
+	if _, err := svc.GetMyAccess(ctxWithIdentity(testTenantUUID, "admin@example.com"), &brokerv1.GetMyAccessRequest{}); status.Code(err) != codes.Internal {
+		t.Errorf("FGA down: want Internal, got %v", err)
+	}
+}

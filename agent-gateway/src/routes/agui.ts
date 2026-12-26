@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AGUIStream } from "../agui/stream.js";
+import { AnswerSaver } from "../agui/answer.js";
 import { LiveRunRegistry, type LiveRun, type RunOwner } from "../agui/live-runs.js";
 import {
   AIKONOS_APPROVAL_REQUEST,
@@ -383,7 +384,14 @@ interface RunBody {
   // again at /chat-runs. Only a client that stops runs through
   // POST /chat-runs/stop may ask for it. Anything but true is no.
   resumable?: unknown;
+  // The user message this run answers (a UUID the page also puts in the session
+  // record). With session_id and resumable, the finished answer is filed there.
+  // A hint like session_id: a malformed one only means the page must save.
+  turnId?: unknown;
 }
+
+// Well inside the shutdown deadline (shutdown.ts forceExitMs).
+const ANSWER_FLUSH_MS = 5_000;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -432,9 +440,18 @@ interface ChatTurnPlan {
 export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
   const { clients, jwksResolver, verifyOpts, approvals, supervisor, cfg, log } = ctx;
   const rateLimitChecker = ctx.rateLimitChecker ?? noopRateLimitChecker;
-  const liveRuns = new LiveRunRegistry({ detachedTtlMs: cfg.detachedRunTtlMs, keepFinishedMs: cfg.threadTtlMs });
+  const answers = new AnswerSaver(clients.south, log);
+  const liveRuns = new LiveRunRegistry({
+    detachedTtlMs: cfg.detachedRunTtlMs,
+    keepFinishedMs: cfg.threadTtlMs,
+    onEnded: (run) => answers.save(run),
+  });
   // Before the server waits for open connections: ending the runs closes theirs.
-  app.addHook("preClose", async () => liveRuns.failAll("The server restarted before this answer was finished."));
+  // What they had so far is filed while the broker clients are still open.
+  app.addHook("preClose", async () => {
+    liveRuns.failAll("The server restarted before this answer was finished.");
+    await answers.close(ANSWER_FLUSH_MS);
+  });
 
   // User-facing: list the calling user's FGA-granted skill bundles for palette discovery.
   // No admin gate — any authenticated user may fetch their own granted bundles.
@@ -480,6 +497,19 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
       // failure (broker down, south RPC unavailable). Raw gRPC error not forwarded.
       log.warn({ err, userId: principal.sub }, "listUserSkills RPC failed");
       reply.code(502).send({ skills: [], error: "skill list unavailable" });
+    }
+  });
+
+  // User-facing: what the caller may do, so the web console can show or hide its
+  // admin views. Discovery only, like the two routes above.
+  app.get("/user/access", async (req, reply) => {
+    const principal = await requireUser(req, reply, jwksResolver, verifyOpts);
+    if (!principal) return;
+    try {
+      const resp = await clients.north.getMyAccess({ tenantId: principal.tenant, userId: principal.sub }, principal.token);
+      reply.send({ tenantAdmin: resp.tenantAdmin });
+    } catch (err) {
+      sendError(reply, log, err, { route: `${req.method} ${req.url}` });
     }
   });
 
@@ -548,13 +578,19 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
 
     // Listed from here on, before the slow steps below (broker reads, forking
     // the child), so a reload during the start finds the run too.
-    onOpen(liveRuns.open(runId, threadId, { tenantId, userId: user }, prompt, body.resumable === true));
+    const resumable = body.resumable === true;
+    const turnId = typeof body.turnId === "string" && UUID_RE.test(body.turnId) ? body.turnId.toLowerCase() : undefined;
+    const run = liveRuns.open(runId, threadId, { tenantId, userId: user }, prompt, resumable, turnId);
+    onOpen(run);
 
     // F171: every south read below, and the run's own, presents this session's
     // owner grant; the broker takes the user from it and refuses a blocked one.
     let ownerGrant: string;
+    const files = resumable && turnId && UUID_RE.test(sessionId) ? { sessionId, turnId } : {};
     try {
-      ({ ownerGrant } = await clients.north.mintSessionGrant({ tenantId, userId: user }, principal.token));
+      const grants = await clients.north.mintSessionGrant({ tenantId, userId: user, ...files }, principal.token);
+      ownerGrant = grants.ownerGrant;
+      run.answerGrant = grants.answerGrant || undefined;
     } catch (err) {
       sendError(reply, log, err, { route: `${req.method} ${req.url}` });
       return null;
@@ -1050,7 +1086,7 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
     if (!owner) return;
     const threadId = typeof req.query?.threadId === "string" ? req.query.threadId : "";
     const run = threadId ? liveRuns.latest(owner, threadId) : undefined;
-    reply.send({ run: run ? { runId: run.runId, status: run.status, prompt: run.prompt } : null });
+    reply.send({ run: run ? { runId: run.runId, status: run.status, prompt: run.prompt, turnId: run.turnId } : null });
   });
 
   // Picks a run up again: everything it sent so far, then the live events.

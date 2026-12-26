@@ -54,7 +54,7 @@ const {
   loadSoul, openSoulModal, saveSoul,
 } = useSoulEditor(agentId);
 
-const { maybeCreateSession, persistSessionMessages, initResume } = useSessionLifecycle({
+const { maybeCreateSession, persistSessionMessages, readSavedMessages, initResume } = useSessionLifecycle({
   route, router, chatStore, sessionsStore, agentId, agentName, messages,
 });
 
@@ -102,6 +102,7 @@ const { running, textStreaming, reconnecting, stop, submit, editAndResend, resum
   resetApprovals,
   maybeCreateSession,
   persistSessionMessages,
+  readSavedMessages,
   pendingDelegation,
   pendingEnvelopeId,
 });

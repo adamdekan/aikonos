@@ -19,15 +19,26 @@ describe("refreshAdminStatus", () => {
     setActivePinia(createPinia());
   });
 
-  it("sets isAdmin=true when GET /admin/assignments returns 200 (no forbidden flag)", async () => {
-    clientMod.get.mockResolvedValueOnce({ assignments: [] });
+  it("sets isAdmin=true when GET /user/access says so", async () => {
+    clientMod.get.mockResolvedValueOnce({ tenantAdmin: true });
     const store = useUserStore();
     expect(store.isAdmin).toBe(false);
     await refreshAdminStatus();
     expect(store.isAdmin).toBe(true);
   });
 
-  it("sets isAdmin=false when GET /admin/assignments returns {forbidden:true}", async () => {
+  it("a member is told no, without asking for something that is refused", async () => {
+    clientMod.get.mockClear();
+    clientMod.get.mockResolvedValueOnce({ tenantAdmin: false });
+    const store = useUserStore();
+    store.isAdmin = true;
+    await refreshAdminStatus();
+    expect(store.isAdmin).toBe(false);
+    expect(store.adminStatusUnknown).toBe(false);
+    expect(clientMod.get.mock.calls).toEqual([["/user/access"]]);
+  });
+
+  it("sets isAdmin=false when the user is refused (blocked)", async () => {
     clientMod.get.mockResolvedValueOnce({ forbidden: true });
     const store = useUserStore();
     store.isAdmin = true; // start as true to confirm it flips
@@ -36,7 +47,7 @@ describe("refreshAdminStatus", () => {
   });
 
   it("200 clears adminStatusUnknown", async () => {
-    clientMod.get.mockResolvedValueOnce({ assignments: [] });
+    clientMod.get.mockResolvedValueOnce({ tenantAdmin: true });
     const store = useUserStore();
     store.adminStatusUnknown = true;
     await refreshAdminStatus();
