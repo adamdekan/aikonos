@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ToolCard from "./ToolCard.vue";
 import ToolTrace from "./ToolTrace.vue";
 import MarkdownMessage from "./MarkdownMessage.vue";
@@ -21,6 +21,9 @@ const props = defineProps({
   // True while assistant text is actively streaming — the tool trace uses it to
   // suppress the standalone dots (the text itself is the progress indication).
   textStreaming: { type: Boolean, default: false },
+  // Something below needs the reader (a pending approval): said on the
+  // jump button, because the list no longer scrolls to it by itself.
+  attention: { type: Boolean, default: false },
 });
 
 // The live assistant message is the last one in the buffer; only its trace shows
@@ -33,9 +36,24 @@ function isActiveAssistant(idx) {
 // reply: user wants to compose a follow-up referencing this assistant message.
 // edit:  user edited their own message at `index`; the conversation is re-run
 //        from that point with the new text (everything after it is discarded).
-const emit = defineEmits(["reply", "edit"]);
+// retry: go on after a failed answer or a lost connection.
+const emit = defineEmits(["reply", "edit", "retry"]);
 
 const { push: toast } = useToast();
+
+// A failed answer offers a way on. Last message only: further up, the
+// conversation has moved on.
+function retryActions(msg, idx) {
+  if (props.running || idx !== props.messages.length - 1) return [];
+  return [{
+    label: msg.lost === "unreachable" ? "Reconnect" : "Send again",
+    icon: "i-lucide-rotate-cw",
+    color: "neutral",
+    variant: "outline",
+    "data-testid": "msg-retry",
+    onClick: () => emit("retry"),
+  }];
+}
 
 // ── inline edit state (user messages only) ───────────────────────────────────
 const editingIdx = ref(null);
@@ -82,21 +100,74 @@ async function copyText(text) {
   }
 }
 
-// Scroll to bottom after new messages.
+// ── scrolling ─────────────────────────────────────────────────────────────────
+// New content keeps the end in view only while the reader is there. Scrolling
+// up stops that; coming back to the end, or sending a message, starts it again.
+const NEAR_END_PX = 48;
+const listRef  = ref(null);
+const innerRef = ref(null);
+const atEnd    = ref(true);
+let lastTop = 0;
+
+function scrollToEnd() {
+  atEnd.value = true;
+  const el = listRef.value;
+  if (el) el.scrollTop = el.scrollHeight;
+}
+
+function onScroll() {
+  const el = listRef.value;
+  const left = el.scrollHeight - el.clientHeight - el.scrollTop;
+  // Direction first: a small step up from the end is still a step up.
+  if (left <= 1) atEnd.value = true;
+  else if (el.scrollTop < lastTop) atEnd.value = false;
+  else if (left < NEAR_END_PX) atEnd.value = true;
+  lastTop = el.scrollTop;
+}
+
+// Ahead of the scroll event, so text arriving in between does not undo it.
+function onWheel(e) {
+  const el = listRef.value;
+  if (e.deltaY < 0 && el.scrollHeight > el.clientHeight) atEnd.value = false;
+}
+
+const userTurns = (list) => list.reduce((n, m) => n + (m.role === "user" ? 1 : 0), 0);
+let seenList  = props.messages;
+let seenTurns = userTurns(props.messages);
+
 watch(
   () => props.messages,
-  async () => {
+  async (list) => {
+    const turns = userTurns(list);
+    if (list !== seenList || turns > seenTurns) atEnd.value = true;
+    seenList = list;
+    seenTurns = turns;
     await nextTick();
-    const container = document.querySelector(".message-list");
-    if (container) container.scrollTop = container.scrollHeight;
+    if (atEnd.value) scrollToEnd();
   },
   { deep: true }
 );
+
+// Markdown, tool cards and approval cards settle after the update that caused
+// them; follow their height too.
+let resizes;
+onMounted(() => {
+  if (typeof ResizeObserver === "undefined") return;
+  resizes = new ResizeObserver(() => { if (atEnd.value) scrollToEnd(); });
+  resizes.observe(innerRef.value);
+});
+onBeforeUnmount(() => resizes?.disconnect());
 </script>
 
 <template>
-  <div class="message-list scroll-min min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6" v-autoscroll>
-    <div class="message-list-inner mx-auto flex w-full max-w-3xl flex-col gap-4">
+  <div
+    ref="listRef"
+    class="message-list scroll-min min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
+    v-autoscroll
+    @scroll.passive="onScroll"
+    @wheel.passive="onWheel"
+  >
+    <div ref="innerRef" class="message-list-inner mx-auto flex w-full max-w-3xl flex-col gap-4">
       <template v-for="(msg, idx) in messages" :key="idx">
         <!-- User row: bubble + edit affordance / inline editor -->
         <div v-if="msg.role === 'user'" class="msg-row msg-row--user group flex flex-col items-end gap-1">
@@ -185,6 +256,7 @@ watch(
               variant="subtle"
               icon="i-lucide-circle-alert"
               :description="msg.error"
+              :actions="retryActions(msg, idx)"
             />
             <p
               v-if="msg.stopped"
@@ -224,6 +296,19 @@ watch(
       </template>
       <!-- Inline cards the view appends to the transcript (pending approvals). -->
       <slot />
+    </div>
+    <!-- No height of its own, so showing it moves nothing. -->
+    <div v-if="!atEnd" class="pointer-events-none sticky bottom-8 z-10 flex h-0 items-center justify-center">
+      <UButton
+        class="pointer-events-auto shadow-md"
+        :color="attention ? 'primary' : 'neutral'"
+        :variant="attention ? 'solid' : 'outline'"
+        size="sm"
+        icon="i-lucide-arrow-down"
+        :label="attention ? 'Approval needed' : 'Jump to latest'"
+        data-testid="jump-to-latest"
+        @click="scrollToEnd"
+      />
     </div>
   </div>
 </template>

@@ -520,8 +520,34 @@ test("only /auth/callback may be framed, by this origin (silent renew)", async (
   assert.match(res.headers["content-security-policy"], /connect-src 'self' http:\/\/localhost:18080;/);
 });
 
-// L-27: Stop or a closed tab must reach the gateway, which aborts the run only
-// when its own connection closes.
+test("GET /api/chat-runs/:runId/stream pipes SSE and passes a refusal through", async (t) => {
+  const seen = [];
+  let status = 200;
+  globalThis.fetch = async (url, init = {}) => {
+    seen.push([init.method, url, init.headers.authorization]);
+    if (status !== 200) return new Response('{"error":"run not found"}', { status, headers: { "content-type": "application/json" } });
+    return new Response("data: {}\n\n: replay-end\n\n", { status });
+  };
+  const app = await buildApp({ gatewayUrl: "http://mock-gateway", distDir: "/nonexistent" });
+  await app.ready();
+  t.after(() => app.close());
+
+  const url = "/api/chat-runs/r1/stream";
+  const res = await app.inject({ method: "GET", url, headers: AUTH });
+  assert.deepEqual(seen, [["GET", "http://mock-gateway/chat-runs/r1/stream", AUTH.authorization]]);
+  assert.equal(res.headers["content-type"], "text/event-stream");
+  assert.match(res.payload, /: replay-end/);
+
+  status = 404;
+  const refused = await app.inject({ method: "GET", url, headers: AUTH });
+  assert.equal(refused.statusCode, 404);
+  assert.equal(refused.json().error, "run not found");
+  assert.equal((await app.inject({ method: "GET", url })).statusCode, 401);
+  assert.equal(seen.length, 2, "no bearer, no upstream call");
+});
+
+// L-27: a closed tab must reach the gateway, which tracks who is watching a run
+// by its own connections.
 test("a browser that disconnects from /agui closes the upstream connection", async (t) => {
   let upstreamClosed;
   const closed = new Promise((r) => (upstreamClosed = r));

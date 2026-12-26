@@ -8,6 +8,7 @@
 //   GET  /desktop.json      → sign-in and release settings for the Windows app
 //   ALL  /api/*             → gateway (strip /api prefix)  — JSON, buffered OK
 //   POST /agui              → gateway /agui                — SSE, must NOT buffer
+//   GET  /api/chat-runs/:runId/stream → gateway         — SSE, must NOT buffer
 //   GET  /audit/stream      → observability /api/audit/stream — SSE, must NOT buffer
 //   GET  /*                 → web/dist SPA (index.html fallback)
 import { existsSync, readFileSync } from "node:fs";
@@ -247,8 +248,8 @@ export async function buildApp({
 
   // L-27: an upstream request the browser's connection owns. Aborted when that
   // connection closes (Stop, tab closed), while the upstream is still sending
-  // headers or mid-stream: the abort closes the gateway connection, which is
-  // what aborts the run there.
+  // headers or mid-stream. The abort closes the gateway connection, which ends
+  // a run there unless its client asked for a resumable one.
   function clientSignal(reply) {
     const ac = new AbortController();
     reply.raw.on("close", () => ac.abort());
@@ -355,6 +356,23 @@ export async function buildApp({
       const text = await upstream.text();
       const contentType = upstream.headers.get("content-type") ?? "application/json";
       reply.code(upstream.status).header("content-type", contentType).send(text);
+    } catch (err) {
+      sendUnreachable(reply, "gateway", err);
+    }
+  });
+
+  // /api/chat-runs/:runId/stream — a page picking its run up again (reload,
+  // dropped connection). SSE, so piped unbuffered like /agui.
+  app.get("/api/chat-runs/:runId/stream", { onRequest: requireBearer }, async (req, reply) => {
+    try {
+      const upstream = await fetch(GATEWAY_URL + req.url.replace(/^\/api/, ""), {
+        method: "GET",
+        headers: { accept: "text/event-stream", authorization: req.headers["authorization"] },
+        signal: clientSignal(reply),
+      });
+      if (await sendUpstreamError(upstream, reply)) return;
+      reply.hijack();
+      pipeSSE(upstream, reply.raw);
     } catch (err) {
       sendUnreachable(reply, "gateway", err);
     }

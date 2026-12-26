@@ -22,7 +22,6 @@ const props = defineProps({
 });
 const emit = defineEmits(["done"]);
 
-const root = ref(null);
 const busy = ref("");          // "approve" | "deny" while a decision is in flight
 const error = ref("");
 const reviewed = ref(false);
@@ -57,13 +56,12 @@ async function refreshCount() {
 }
 
 onMounted(() => {
-  root.value?.scrollIntoView?.({ block: "nearest" });
   poll = setInterval(refreshCount, POLL_MS);
 });
 onBeforeUnmount(() => clearInterval(poll));
 
-// The gateway holds an approval only while its run waits on it; a reload or a
-// gateway restart ends the run, the broker keeps the request.
+// The gateway holds an approval only while its run waits on it; a stop, a time
+// limit or a gateway restart ends the run, the broker keeps the request.
 async function runIsLive() {
   try {
     return ((await get("/approvals")).approvals ?? []).some((a) => a.toolCallId === id.value);
@@ -91,13 +89,13 @@ async function respond(approved) {
       // A request that names no broker task: only its run's wait can end it.
       const r = await post(`/approve/${encodeURIComponent(id.value)}`, { body: { approved, argsDigest } });
       if (r?.resolved) emit("done", id.value);
-      else gone.value = "The run that asked for this is no longer running (the page was reloaded or the gateway restarted). Nothing was decided.";
+      else gone.value = "The run that asked for this is no longer running (it was stopped, timed out or the gateway restarted). Nothing was decided.";
       return;
     }
     const live = await runIsLive();
     const r = await decideApproval(taskId, approved, argsDigest);
     if (!live) {
-      gone.value = `${approved ? "Approved" : "Denied"}, but the run that asked for it is no longer running (the page was reloaded or the gateway restarted), so it will not continue. Send your request again.`;
+      gone.value = `${approved ? "Approved" : "Denied"}, but the run that asked for it is no longer running (it was stopped, timed out or the gateway restarted), so it will not continue. Send your request again.`;
     } else if (approved && r?.newStatus === AWAITING_APPROVAL) {
       voted.value = true;
     } else {
@@ -113,7 +111,6 @@ async function respond(approved) {
 
 <template>
   <section
-    ref="root"
     class="flex max-w-xl flex-col gap-3 rounded-lg border border-primary/50 bg-(--bg-elevated) p-4"
     role="group"
     :aria-label="`Approval for ${request.toolId}`"

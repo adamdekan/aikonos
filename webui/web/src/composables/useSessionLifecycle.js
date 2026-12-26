@@ -60,14 +60,21 @@ export function useSessionLifecycle({ route, router, chatStore, sessionsStore, a
     }
   }
 
-  function firstUserMessageText() {
-    const first = messages.value.find((m) => m.role === "user");
-    return first ? first.text : "";
+  // One write at a time, in call order: an earlier, slower write must not land
+  // after a later one and bring back an older state. The session is taken now,
+  // so a switch to another one meanwhile does not redirect the write.
+  let writing = Promise.resolve();
+  function persistSessionMessages() {
+    const id = chatStore.activeSessionId;
+    if (!id) return Promise.resolve();
+    const buf = chatStore.currentBuffer();
+    writing = writing.then(() => writeSessionMessages(id, buf)).catch((err) => {
+      console.warn("session persist failed", err);
+    });
+    return writing;
   }
 
-  async function persistSessionMessages() {
-    const id = chatStore.activeSessionId;
-    if (!id) return;
+  async function writeSessionMessages(id, buf) {
     // Common case: manifest already has the entry — no read. Rare case: a fresh
     // resume-by-query (see resumeFromQuery) can activate a session before the
     // manifest array is populated (or after a failed concurrent load() left it
@@ -114,13 +121,12 @@ export function useSessionLifecycle({ route, router, chatStore, sessionsStore, a
         schedule_id: record.schedule_id,
       };
     }
-    const buf = chatStore.currentBuffer();
     const updated = {
       ...base,
       updated_at: new Date().toISOString(),
       thread_id: buf.threadId,
-      first_message: firstUserMessageText(),
-      messages: [...messages.value],
+      first_message: buf.messages.find((m) => m.role === "user")?.text ?? "",
+      messages: [...buf.messages],
     };
     try {
       await writeSession(updated);

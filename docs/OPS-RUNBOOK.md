@@ -428,6 +428,28 @@ not mid-conversation. To apply a change immediately, evict the cached children:
 docker compose restart agent-gateway              # drops all pooled children
 ```
 
+### Chat answers outlive the page
+A web-console chat run belongs to the gateway, not to the browser connection. A
+reload or a dropped connection does not end it: the page finds its run again and
+shows the whole answer. A run ends on Stop, on sign-out, when a new message is
+sent in the same chat, or when one of these limits is reached:
+
+| Limit | Value |
+|---|---|
+| No page connected to the run | 15 minutes, `AIKONOS_GATEWAY_DETACHED_RUN_TTL_MS` on the gateway; `0` ends a run with its connection |
+| Runs in the background, per user | 3; the oldest is stopped |
+| Finished answer kept for a page that comes back | `AIKONOS_GATEWAY_THREAD_TTL_MS` (30 minutes) |
+
+Approvals, access checks, spend caps and the LLM call budget apply as before.
+Only the user who started a run can find, watch or stop it. Closing the tab no
+longer stops a run, so a closed tab can cost up to the first limit. A session that
+expires, unlike a sign-out, does not stop runs either; blocking the user does, at
+the run's next broker call.
+
+Runs are held in the gateway's memory. A gateway restart ends them, and the page
+says so. The Windows app and the external API are unchanged: their runs end when
+their connection closes.
+
 ### Recreate the whole core stack
 ```bash
 task compose:down
