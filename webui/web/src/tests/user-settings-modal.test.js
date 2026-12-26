@@ -4,11 +4,13 @@
 // wrapper.find, which does not traverse Teleport in this vue-test-utils version.
 import { mount, flushPromises } from "@vue/test-utils";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import UserSettingsModal from "../components/UserSettingsModal.vue";
 import { useUserStore } from "../store/user.js";
 import { useThemeStore } from "../store/theme.js";
 import { usePrefsStore } from "../store/prefs.js";
+import { choose, selectOptions, selectValue } from "./ui.js";
 
 vi.mock("../auth/oidc.js", () => ({
   logout:         vi.fn().mockResolvedValue(undefined),
@@ -34,11 +36,6 @@ function setInputValue(el, value) {
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function setChecked(el, checked) {
-  el.checked = checked;
-  el.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
 let wrapper;
 
 describe("UserSettingsModal.vue", () => {
@@ -52,28 +49,31 @@ describe("UserSettingsModal.vue", () => {
     wrapper = null;
   });
 
-  it("renders the four categories and defaults to Account", () => {
+  it("renders the four categories and defaults to Account", async () => {
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     const railButtons = document.querySelectorAll("[data-testid^='settings-cat-']");
     const labels = Array.from(railButtons).map((b) => b.textContent.trim());
     expect(labels).toEqual(["Account", "Appearance", "Chat", "Memory"]);
     const active = document.querySelector("[data-testid='settings-cat-account']");
-    expect(active.getAttribute("aria-current")).toBe("true");
+    expect(active.getAttribute("aria-current")).toBe("page");
   });
 
   it("switches panes when a rail button is clicked", async () => {
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     click(document.querySelector("[data-testid='settings-cat-appearance']"));
     await wrapper.vm.$nextTick();
-    expect(document.querySelector("[data-testid='settings-cat-appearance']").getAttribute("aria-current")).toBe("true");
+    expect(document.querySelector("[data-testid='settings-cat-appearance']").getAttribute("aria-current")).toBe("page");
     expect(document.querySelector("[data-testid='settings-cat-account']").getAttribute("aria-current")).toBeNull();
     expect(document.querySelector("[data-testid='theme-radio-system']")).not.toBeNull();
   });
 
-  it("shows the display name and email on the Account pane", () => {
+  it("shows the display name and email on the Account pane", async () => {
     const store = useUserStore();
     store.setFromProfile({ email: "alice@example.com", sub: "sub-alice" });
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     expect(document.body.textContent).toContain("Alice");
     expect(document.body.textContent).toContain("alice@example.com");
   });
@@ -81,9 +81,10 @@ describe("UserSettingsModal.vue", () => {
   it("clicking the theme radio calls setMode", async () => {
     const themeStore = useThemeStore();
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     click(document.querySelector("[data-testid='settings-cat-appearance']"));
     await wrapper.vm.$nextTick();
-    setChecked(document.querySelector("[data-testid='theme-radio-light']"), true);
+    click(document.querySelector("[data-testid='theme-radio-light']").closest("label"));
     await wrapper.vm.$nextTick();
     expect(themeStore.mode).toBe("light");
   });
@@ -91,9 +92,10 @@ describe("UserSettingsModal.vue", () => {
   it("chat controls mutate the prefs store", async () => {
     const prefs = usePrefsStore();
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     click(document.querySelector("[data-testid='settings-cat-chat']"));
     await wrapper.vm.$nextTick();
-    // chat-persist is a ToggleSwitch (role=switch button) — each click flips it.
+    // chat-persist is a switch (role=switch button) — each click flips it.
     click(document.querySelector("[data-testid='chat-persist-checkbox']"));
     await wrapper.vm.$nextTick();
     expect(prefs.chatPersistEnabled).toBe(false);
@@ -109,6 +111,7 @@ describe("UserSettingsModal.vue", () => {
   it("agent instructions textarea mutates the prefs store and shows the counter", async () => {
     const prefs = usePrefsStore();
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     click(document.querySelector("[data-testid='settings-cat-chat']"));
     await wrapper.vm.$nextTick();
 
@@ -129,6 +132,7 @@ describe("UserSettingsModal.vue", () => {
     const store = useUserStore();
     store.setFromProfile({ email: "alice@example.com", sub: "sub-alice" });
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     const callOrder = [];
     const clearSpy = vi.spyOn(store, "clear").mockImplementation(() => callOrder.push("clear"));
     logout.mockImplementation(() => {
@@ -144,6 +148,7 @@ describe("UserSettingsModal.vue", () => {
 
   it("emits close when Close is clicked", async () => {
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     click(document.querySelector("[data-testid='settings-close-btn']"));
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted("close")).toBeTruthy();
@@ -153,21 +158,20 @@ describe("UserSettingsModal.vue", () => {
     const api = await import("../api/agents.js");
     api.setDefaultAgent.mockResolvedValueOnce({ agentId: "a1" });
     wrapper = mount(UserSettingsModal, { props: { open: true }, attachTo: document.body });
+    await nextTick();
     click(document.querySelector("[data-testid='settings-cat-chat']"));
     await flushPromises();
-    const select = document.querySelector("[data-testid='default-agent-select']");
-    const options = Array.from(select.querySelectorAll("option")).map((o) => o.value);
-    expect(options).toEqual(["", "a1"]);
-    expect(select.value).toBe("");
+    expect(selectOptions("default-agent-select").map((o) => o.value)).toEqual(["", "a1"]);
+    expect(selectValue("default-agent-select")).toBe("");
 
-    setInputValue(select, "a1");
+    await choose("default-agent-select", "a1");
     await flushPromises();
     expect(api.setDefaultAgent).toHaveBeenCalledWith("a1");
-    expect(select.value).toBe("a1");
+    expect(selectValue("default-agent-select")).toBe("a1");
 
     api.setDefaultAgent.mockResolvedValueOnce({ forbidden: true, error: "no access" });
-    setInputValue(select, "");
+    await choose("default-agent-select", "");
     await flushPromises();
-    expect(select.value).toBe("a1");
+    expect(selectValue("default-agent-select")).toBe("a1");
   });
 });

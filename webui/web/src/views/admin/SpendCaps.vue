@@ -1,4 +1,5 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import {
   listSpendCaps,
@@ -9,9 +10,7 @@ import {
   listAgents,
 } from "../../api/admin.js";
 import { toMicros, fmtAmount } from "../../lib/money.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import ErrorBanner from "../../components/ui/ErrorBanner.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
@@ -190,77 +189,76 @@ const AGENT_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="gauge" class="view-icon" />
-      <h1>Spend Caps</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Spend Caps" icon="i-lucide-gauge">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="settings"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
       <ErrorBanner v-if="loadError" :message="loadError" />
-
       <!-- Org section -->
-      <section class="section">
-        <h2>Organization</h2>
-        <div class="org-row">
-          <div class="org-stat">
-            <span class="muted small">Current-period spend</span>
-            <span class="mono">{{ fmtAmount(summary.orgSpendMicros) }}</span>
+      <section class="flex flex-col gap-3">
+        <h3 class="text-sm font-semibold text-highlighted">Organization</h3>
+        <div class="flex flex-wrap items-center gap-6">
+          <div class="flex flex-col">
+            <span class="text-muted text-xs">Current-period spend</span>
+            <span class="font-mono text-xs break-all">{{ fmtAmount(summary.orgSpendMicros) }}</span>
           </div>
-          <div class="org-stat">
-            <span class="muted small">Cap</span>
-            <span class="mono">{{ summary.orgCapMicros ? fmtAmount(summary.orgCapMicros) : "no cap set" }}</span>
+          <div class="flex flex-col">
+            <span class="text-muted text-xs">Cap</span>
+            <span class="font-mono text-xs break-all">{{
+              summary.orgCapMicros ? fmtAmount(summary.orgCapMicros) : "no cap set"
+            }}</span>
           </div>
-          <div class="util-bar" data-testid="org-utilization">
-            <div
+          <div class="min-w-32 flex-1 sm:max-w-xs" data-testid="org-utilization">
+            <UProgress
               v-if="summary.orgCapMicros"
-              class="util-fill"
-              :style="{ width: `${pctUsed(summary.orgSpendMicros, summary.orgCapMicros)}%` }"
+              :model-value="Math.min(100, pctUsed(summary.orgSpendMicros, summary.orgCapMicros))"
+              :color="pctUsed(summary.orgSpendMicros, summary.orgCapMicros) >= 90 ? 'error' : 'primary'"
+              aria-label="Organization cap used"
             />
           </div>
-          <span class="muted small" data-testid="org-pct">
+          <span class="text-muted text-xs" data-testid="org-pct">
             {{ summary.orgCapMicros ? `${pctUsed(summary.orgSpendMicros, summary.orgCapMicros)}%` : "—" }}
           </span>
         </div>
-        <div class="form">
-          <input
+        <div class="flex flex-wrap items-center gap-2">
+          <UInput
             v-model="orgCapInput"
             type="number"
             step="0.01"
             min="0"
             placeholder="org cap amount"
+            class="w-full sm:w-44"
             data-testid="org-cap-input"
           />
-          <button class="btn-primary" data-testid="org-cap-save-btn" @click="saveOrgCap">
-            <Icon name="plus" /> Set org cap
-          </button>
-          <button
+          <UButton icon="i-lucide-plus" data-testid="org-cap-save-btn" @click="saveOrgCap">
+            Set org cap
+          </UButton>
+          <UButton
+            color="error"
+            variant="soft"
+            size="sm"
+            icon="i-lucide-trash-2"
             v-if="summary.orgCapMicros"
-            class="btn-danger-sm"
             data-testid="org-cap-clear-btn"
             @click="clearOrgCap"
           >
-            <Icon name="trash" /> Clear
-          </button>
+            Clear
+          </UButton>
         </div>
       </section>
-
       <!-- Per-user section -->
-      <section class="section">
-        <h2>Per-user</h2>
-        <div class="form">
-          <input
+      <section class="flex flex-col gap-3">
+        <h3 class="text-sm font-semibold text-highlighted">Per-user</h3>
+        <div class="flex flex-wrap items-center gap-2">
+          <UInput
             v-model="userSubject"
             list="spend-caps-members"
             placeholder="user (pick or type email)"
-            class="field-wide"
+            class="w-full sm:w-64"
             data-testid="user-pick"
           />
           <datalist id="spend-caps-members">
@@ -268,19 +266,19 @@ const AGENT_COLS = [
               {{ m.name || m.email || m.subject }}
             </option>
           </datalist>
-          <input
+          <UInput
             v-model="userCapInput"
             type="number"
             step="0.01"
             min="0"
             placeholder="cap amount"
+            class="w-full sm:w-44"
             data-testid="user-cap-input"
           />
-          <button class="btn-primary" data-testid="user-cap-save-btn" @click="saveUserCap">
-            <Icon name="plus" /> Set cap
-          </button>
+          <UButton icon="i-lucide-plus" data-testid="user-cap-save-btn" @click="saveUserCap">
+            Set cap
+          </UButton>
         </div>
-
         <DataTable
           :columns="USER_COLS"
           :rows="summary.users"
@@ -288,52 +286,64 @@ const AGENT_COLS = [
           empty-text="No per-user spend recorded this period."
           :row-attrs="{ 'data-testid': 'user-row' }"
         >
-          <template #row="{ row }">
-            <td class="mono">{{ row.userId }}</td>
-            <td class="mono">{{ fmtAmount(row.spendMicros) }}</td>
-            <td class="mono">{{ row.capMicros ? fmtAmount(row.capMicros) : "—" }}</td>
-            <td>{{ row.capMicros ? `${pctUsed(row.spendMicros, row.capMicros)}%` : "—" }}</td>
-            <td class="right">
-              <button
+          <template #userId="{ row }">
+            <div class="font-mono text-xs wrap-break-word">{{ row.userId }}</div>
+          </template>
+          <template #spendMicros="{ row }">
+            <div class="font-mono text-xs wrap-break-word">{{ fmtAmount(row.spendMicros) }}</div>
+          </template>
+          <template #capMicros="{ row }">
+            <div class="font-mono text-xs wrap-break-word">
+              {{ row.capMicros ? fmtAmount(row.capMicros) : "—" }}
+            </div>
+          </template>
+          <template #_pct="{ row }">
+            {{ row.capMicros ? `${pctUsed(row.spendMicros, row.capMicros)}%` : "—" }}
+          </template>
+          <template #_actions="{ row }">
+            <div class="flex justify-end">
+              <UButton
+                color="error"
+                variant="soft"
+                size="sm"
+                icon="i-lucide-trash-2"
                 v-if="capId('user', row.userId)"
                 :data-testid="`delete-user-${row.userId}`"
-                class="btn-danger-sm"
                 @click="removeUserCap(row)"
               >
-                <Icon name="trash" /> Delete
-              </button>
-            </td>
+                Delete
+              </UButton>
+            </div>
           </template>
         </DataTable>
       </section>
-
       <!-- Per-agent section -->
-      <section class="section">
-        <h2>Per-agent</h2>
-        <div class="form">
-          <input
+      <section class="flex flex-col gap-3">
+        <h3 class="text-sm font-semibold text-highlighted">Per-agent</h3>
+        <div class="flex flex-wrap items-center gap-2">
+          <UInput
             v-model="agentId"
             list="spend-caps-agents"
             placeholder="agent (pick or type id)"
-            class="field-wide"
+            class="w-full sm:w-64"
             data-testid="agent-pick"
           />
           <datalist id="spend-caps-agents">
             <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name || a.id }}</option>
           </datalist>
-          <input
+          <UInput
             v-model="agentCapInput"
             type="number"
             step="0.01"
             min="0"
             placeholder="cap amount"
+            class="w-full sm:w-44"
             data-testid="agent-cap-input"
           />
-          <button class="btn-primary" data-testid="agent-cap-save-btn" @click="saveAgentCap">
-            <Icon name="plus" /> Set cap
-          </button>
+          <UButton icon="i-lucide-plus" data-testid="agent-cap-save-btn" @click="saveAgentCap">
+            Set cap
+          </UButton>
         </div>
-
         <DataTable
           :columns="AGENT_COLS"
           :rows="summary.agents"
@@ -341,78 +351,37 @@ const AGENT_COLS = [
           empty-text="No per-agent spend recorded this period."
           :row-attrs="{ 'data-testid': 'agent-row' }"
         >
-          <template #row="{ row }">
-            <td class="mono">{{ row.agentId }}</td>
-            <td class="mono">{{ fmtAmount(row.spendMicros) }}</td>
-            <td class="mono">{{ row.capMicros ? fmtAmount(row.capMicros) : "—" }}</td>
-            <td>{{ row.capMicros ? `${pctUsed(row.spendMicros, row.capMicros)}%` : "—" }}</td>
-            <td class="right">
-              <button
+          <template #agentId="{ row }">
+            <div class="font-mono text-xs wrap-break-word">{{ row.agentId }}</div>
+          </template>
+          <template #spendMicros="{ row }">
+            <div class="font-mono text-xs wrap-break-word">{{ fmtAmount(row.spendMicros) }}</div>
+          </template>
+          <template #capMicros="{ row }">
+            <div class="font-mono text-xs wrap-break-word">
+              {{ row.capMicros ? fmtAmount(row.capMicros) : "—" }}
+            </div>
+          </template>
+          <template #_pct="{ row }">
+            {{ row.capMicros ? `${pctUsed(row.spendMicros, row.capMicros)}%` : "—" }}
+          </template>
+          <template #_actions="{ row }">
+            <div class="flex justify-end">
+              <UButton
+                color="error"
+                variant="soft"
+                size="sm"
+                icon="i-lucide-trash-2"
                 v-if="capId('agent', row.agentId)"
                 :data-testid="`delete-agent-${row.agentId}`"
-                class="btn-danger-sm"
                 @click="removeAgentCap(row)"
               >
-                <Icon name="trash" /> Delete
-              </button>
-            </td>
+                Delete
+              </UButton>
+            </div>
           </template>
         </DataTable>
       </section>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 900px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.section { margin-bottom: 32px; }
-.section h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; color: var(--text-muted); }
-
-.org-row {
-  display: flex; align-items: center; gap: 20px;
-  margin-bottom: 12px;
-}
-.org-stat { display: flex; flex-direction: column; gap: 2px; }
-
-.util-bar {
-  flex: 1; height: 8px; border-radius: 4px;
-  background: var(--fill-muted); overflow: hidden;
-}
-.util-fill { height: 100%; background: var(--accent); }
-
-.form {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin-bottom: 16px; align-items: center;
-}
-.form input {
-  background: var(--bg-elevated); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px; width: 160px;
-}
-.form .field-wide { width: 220px; }
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-.muted { color: var(--text-muted); }
-.small { font-size: 12px; }
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.right { text-align: right; }
-</style>

@@ -2,10 +2,10 @@
 // Pure functions — no Vue reactivity, no DOM dependency.
 
 export const DECISION = {
-  1: { label: "ALLOW",    cls: "ok",     glyph: "check" },
-  2: { label: "DENY",     cls: "deny",   glyph: "close" },
-  3: { label: "APPROVAL", cls: "warn",   glyph: "scale" },
-  4: { label: "STEP-UP",  cls: "warn",   glyph: "gauge" },
+  1: { label: "ALLOW",    color: "success",     glyph: "i-lucide-check" },
+  2: { label: "DENY",     color: "error",   glyph: "i-lucide-x" },
+  3: { label: "APPROVAL", color: "warning",   glyph: "i-lucide-scale" },
+  4: { label: "STEP-UP",  color: "warning",   glyph: "i-lucide-gauge" },
 };
 
 export function tsMillis(ev) {
@@ -30,7 +30,7 @@ export function actor(ev) {
 }
 
 export function decision(ev) {
-  return DECISION[ev.decision] ?? (ev.decision ? { label: String(ev.decision), cls: "", glyph: null } : null);
+  return DECISION[ev.decision] ?? (ev.decision ? { label: String(ev.decision), color: "neutral", glyph: null } : null);
 }
 
 export function detail(ev) {

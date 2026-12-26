@@ -1,4 +1,6 @@
 <script setup>
+import DataTable from "../../components/ui/DataTable.vue";
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, computed, inject } from "vue";
 import { effectiveSkills } from "./access-derive.js";
 import { ACCESS_CTX } from "./useAccessControl.js";
@@ -79,221 +81,139 @@ async function revokeSkillFromGroup(groupName) {
   if (!selectedSkillId.value) return;
   await doRevoke(`group:${groupName}#member`, "permitted_group", `skill:${selectedSkillId.value}`);
 }
+
+const ACCESS_COLS = [
+  { key: "user", label: "User" },
+  { key: "provenance", label: "Provenance" },
+];
 </script>
 
 <template>
-  <div class="master-detail" data-testid="pane-Tools">
-    <div class="master-pane">
-      <input
+  <div class="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]" data-testid="pane-Tools">
+    <div
+      class="flex max-h-72 flex-col gap-1 overflow-y-auto rounded-lg border border-default p-2 lg:max-h-[70vh]"
+    >
+      <UInput
         v-model="skillSearch"
-        class="search-input"
+        icon="i-lucide-search"
+        class="w-full"
         placeholder="Search tools…"
         data-testid="skill-search"
       />
-      <div v-if="loading" class="list-loading">Loading…</div>
-      <div
+      <div v-if="loading" class="px-2 py-4 text-sm text-muted">Loading…</div>
+      <UButton
         v-for="toolId in filteredSkills"
         :key="toolId"
-        :class="['list-item', { active: selectedSkillId === toolId }]"
+        color="neutral"
+        :variant="selectedSkillId === toolId ? 'soft' : 'ghost'"
+        :class="['w-full shrink-0 flex-col items-start gap-0', selectedSkillId === toolId && 'active']"
+        :aria-pressed="selectedSkillId === toolId"
         :data-testid="`skill-row-${toolId}`"
         @click="selectSkill(toolId)"
       >
-        <span class="item-name mono">{{ toolId }}</span>
-        <span v-if="skillScope(toolId)" class="item-sub">{{ skillScope(toolId) }}</span>
-        <span v-if="!isRegisteredSkill(toolId)" class="item-sub warn-text">(unregistered)</span>
-      </div>
-      <div v-if="!loading && filteredSkills.length === 0" class="list-empty">No tools.</div>
+        <span class="max-w-full truncate text-highlighted font-mono text-xs break-all">{{ toolId }}</span>
+        <span v-if="skillScope(toolId)" class="max-w-full truncate text-xs font-normal text-muted">{{
+          skillScope(toolId)
+        }}</span>
+        <span
+          v-if="!isRegisteredSkill(toolId)"
+          class="max-w-full truncate text-xs font-normal text-muted text-warning"
+          >(unregistered)</span
+        >
+      </UButton>
+      <div v-if="!loading && filteredSkills.length === 0" class="px-2 py-4 text-sm text-muted">No tools.</div>
     </div>
-
-    <div class="detail-pane" data-testid="tool-detail-pane">
-      <div v-if="!selectedSkillId" class="detail-empty">Select a tool to view details.</div>
-
+    <div class="min-w-0 rounded-lg border border-default" data-testid="tool-detail-pane">
+      <div v-if="!selectedSkillId" class="p-8 text-center text-sm text-muted">
+        Select a tool to view details.
+      </div>
       <template v-else>
-        <div class="detail-section">
-          <div class="detail-title mono">{{ selectedSkillId }}</div>
-          <div class="detail-meta">
-            <span v-if="skillScope(selectedSkillId)" class="meta-item">
-              scope: <span class="mono">{{ skillScope(selectedSkillId) }}</span>
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-base font-semibold text-highlighted font-mono text-xs break-all">
+            {{ selectedSkillId }}
+          </div>
+          <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+            <span v-if="skillScope(selectedSkillId)">
+              scope: <span class="font-mono text-xs break-all">{{ skillScope(selectedSkillId) }}</span>
             </span>
-            <span v-if="!isRegisteredSkill(selectedSkillId)" class="meta-item warn-text">
+            <span v-if="!isRegisteredSkill(selectedSkillId)" class="text-warning">
               Stale grant — tool not in registry
             </span>
           </div>
         </div>
-
         <!-- Groups that can invoke -->
-        <div class="detail-section">
-          <div class="section-label">Groups that can invoke</div>
-          <div class="chips-row">
-            <span
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">Groups that can invoke</div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UBadge
               v-for="gname in selectedSkillGroups"
               :key="gname"
-              class="chip chip-skill"
+              color="info"
+              variant="outline"
+              size="md"
+              class="gap-1"
               :data-testid="`skill-group-chip-${gname}`"
             >
               {{ gname }}
-              <button
-                class="chip-x"
+              <UButton
+                color="neutral"
+                variant="link"
+                size="xs"
+                icon="i-lucide-x"
+                class="-me-1 p-0"
+                aria-label="Revoke from group"
                 :disabled="mutating"
                 @click="revokeSkillFromGroup(gname)"
                 title="Revoke from group"
                 :data-testid="`revoke-skill-group-${gname}`"
-              >×</button>
-            </span>
-            <span v-if="selectedSkillGroups.length === 0" class="no-items">No groups granted.</span>
-          </div>
-          <div class="add-row">
-            <select
-              class="dropdown"
-              :disabled="mutating"
-              @change="(e) => { if (e.target.value) { grantSkillToGroup(e.target.value); e.target.value = ''; } }"
-              data-testid="grant-skill-to-group-select"
+              ></UButton>
+            </UBadge>
+            <span v-if="selectedSkillGroups.length === 0" class="text-sm text-dimmed"
+              >No groups granted.</span
             >
-              <option value="">Grant to group…</option>
-              <option v-for="g in skillGrantDropOptions" :key="g.name" :value="g.name" :data-testid="`grant-skill-opt-${g.name}`">
-                {{ g.name }}
-              </option>
-            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <SelectField
+              :disabled="mutating"
+              model-value=""
+              @update:model-value="grantSkillToGroup"
+              data-testid="grant-skill-to-group-select"
+              placeholder="Grant to group…"
+              searchable
+              :items="
+                skillGrantDropOptions.map((g) => ({
+                  label: g.name,
+                  value: g.name,
+                  testid: `grant-skill-opt-${g.name}`,
+                }))
+              "
+              class="w-full sm:w-72"
+            />
           </div>
         </div>
-
         <!-- Users with access (derived) -->
-        <div class="detail-section">
-          <div class="section-label">Users with access</div>
-          <div class="hint small" style="margin-bottom:8px;">
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">Users with access</div>
+          <div class="text-xs text-muted">
             Access flows through group membership. Direct user grants are shown if present in the store.
           </div>
-          <table v-if="selectedSkillUsers.length > 0" class="skills-table">
-            <thead>
-              <tr>
-                <th>User</th>
-                <th>Provenance</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="entry in selectedSkillUsers" :key="entry.userRef">
-                <td>{{ userName(entry.userRef) }}</td>
-                <td>
-                  <span
-                    v-for="(prov, pi) in entry.provenance"
-                    :key="pi"
-                    :class="['prov-badge', prov.kind === 'direct' ? 'prov-direct' : 'prov-group']"
-                  >
-                    {{ prov.kind === "direct" ? "direct" : `via ${prov.group}` }}
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <div v-else class="no-items">No users have access to this tool.</div>
+          <DataTable v-if="selectedSkillUsers.length > 0" :columns="ACCESS_COLS" :rows="selectedSkillUsers">
+            <template #user="{ row }">{{ userName(row.userRef) }}</template>
+            <template #provenance="{ row }">
+              <div class="flex flex-wrap gap-1">
+                <UBadge
+                  v-for="(prov, pi) in row.provenance"
+                  :key="pi"
+                  :color="prov.kind === 'direct' ? 'warning' : 'neutral'"
+                >
+                  {{ prov.kind === "direct" ? "direct" : `via ${prov.group}` }}
+                </UBadge>
+              </div>
+            </template>
+          </DataTable>
+          <div v-else class="text-sm text-dimmed">No users have access to this tool.</div>
         </div>
       </template>
     </div>
   </div>
 </template>
-
-<style scoped>
-/* ── master-detail ─────────────────────────────────────────────────── */
-.master-detail {
-  display: flex; gap: 16px; min-height: 420px;
-}
-.master-pane {
-  width: 240px; flex-shrink: 0;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  overflow-y: auto; display: flex; flex-direction: column;
-}
-.search-input {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 6px 9px; font-size: 13px; margin: 8px;
-  width: calc(100% - 16px);
-}
-.list-loading { padding: 12px; color: var(--text-muted); font-size: 13px; }
-.list-empty   { padding: 12px; color: var(--text-muted); font-size: 13px; font-style: italic; }
-.list-item {
-  padding: 10px 12px; cursor: pointer; border-bottom: 1px solid var(--border);
-  transition: background 0.1s;
-}
-.list-item:last-child { border-bottom: none; }
-.list-item:hover { background: var(--bg-hover); }
-.list-item.active { background: var(--bg-active); }
-.item-name { display: block; font-size: 13px; font-weight: 500; }
-.item-sub  { display: block; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
-
-.detail-pane {
-  flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 20px; overflow-y: auto;
-}
-
-@media (max-width: 720px) {
-  .master-detail { flex-direction: column; min-height: 0; }
-  .master-pane { width: 100%; max-height: 260px; }
-  .item-sub { max-width: none; }
-  .detail-pane { padding: 14px; }
-  .detail-empty { margin-top: 24px; }
-}
-.detail-empty { color: var(--text-muted); font-size: 14px; font-style: italic; margin-top: 60px; text-align: center; }
-
-.detail-title { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
-.detail-meta  { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
-.meta-item { font-size: 12px; color: var(--text-muted); }
-
-.detail-section { margin-bottom: 22px; }
-.section-label  { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 8px; }
-
-.hint       { color: var(--text-muted); font-size: 12px; }
-.hint.small { font-size: 11px; }
-
-/* ── chips ─────────────────────────────────────────────────────────── */
-.chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--fill-muted); color: var(--text);
-  border: 1px solid var(--border); border-radius: 12px;
-  padding: 2px 10px; font-size: 12px;
-}
-.chip-skill  { border-color: var(--ok); color: var(--ok); background: var(--fill-muted); }
-.chip-x {
-  background: none; border: none; color: inherit; cursor: pointer;
-  padding: 0 2px; font-size: 14px; line-height: 1; opacity: 0.7;
-}
-.chip-x:hover:not(:disabled) { opacity: 1; }
-.chip-x:disabled { cursor: default; opacity: 0.3; }
-
-.no-items { color: var(--text-muted); font-size: 12px; font-style: italic; }
-
-/* ── add-row ──────────────────────────────────────────────────────── */
-.add-row {
-  display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px;
-}
-.dropdown {
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 5px 9px; font-size: 13px; min-width: 180px; cursor: pointer;
-}
-
-/* ── skills table ──────────────────────────────────────────────────── */
-.skills-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.skills-table th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); padding: 4px 8px; border-bottom: 1px solid var(--border); }
-.skills-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.skills-table tr:last-child td { border-bottom: none; }
-.prov-badge {
-  display: inline-block; border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: 11px; margin-right: 4px; border: 1px solid transparent;
-}
-.prov-direct { background: var(--fill-accent); color: var(--accent-text); border-color: var(--accent-text); }
-.prov-group  { background: var(--fill-muted);  color: var(--text-muted); border-color: var(--border); }
-
-/* ── scope badge ────────────────────────────────────────────────────── */
-.scope-badge {
-  display: inline-block; background: var(--fill-muted); color: var(--text-muted);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 0 6px; font-size: 11px; margin-left: 4px; font-family: var(--font-mono);
-}
-
-/* ── warn text ───────────────────────────────────────────────────────── */
-.warn-text { color: var(--accent-text); font-size: 11px; }
-
-.mono { font-family: var(--font-mono); }
-</style>

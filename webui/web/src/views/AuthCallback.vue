@@ -39,25 +39,18 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="auth-callback">
-    <template v-if="callbackError">
-      <p class="auth-error">Sign-in failed: {{ callbackError }}</p>
-      <p><a href="/">Return to home</a> to try again.</p>
-    </template>
-    <p v-else>Completing sign-in…</p>
+  <div class="flex h-svh items-center justify-center p-4">
+    <UEmpty
+      v-if="callbackError"
+      icon="i-lucide-circle-alert"
+      title="Sign-in failed"
+      :description="callbackError"
+    >
+      <template #actions><UButton to="/" external label="Try again" /></template>
+    </UEmpty>
+    <div v-else class="flex items-center gap-2 text-sm text-muted">
+      <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+      <p>Completing sign-in…</p>
+    </div>
   </div>
 </template>
-
-<style scoped>
-.auth-callback {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100vh;
-  color: var(--text-muted);
-}
-.auth-error {
-  color: var(--danger);
-}
-</style>

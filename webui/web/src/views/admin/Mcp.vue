@@ -1,4 +1,6 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, computed, onMounted } from "vue";
 import {
   listAssignments,
@@ -11,9 +13,7 @@ import {
   listMcpServerTools,
   upsertSkill,
 } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -253,79 +253,83 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="server" class="view-icon" />
-      <h1>MCP Connections</h1>
-    </div>
-
+  <PageShell title="MCP Connections" icon="i-lucide-server">
     <!-- not-an-admin empty-state -->
-    <EmptyState
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="connections"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
       <!-- Add / edit form -->
-      <div class="form">
-        <input
-          v-model="name"
-          placeholder="name"
-          class="f-name"
-          data-testid="conn-name"
+      <div class="flex flex-wrap items-center gap-2">
+        <UInput v-model="name" placeholder="name" class="w-full sm:w-48" data-testid="conn-name" />
+        <UInput v-model="url" placeholder="https://…" class="w-full sm:w-64" data-testid="conn-url" />
+        <SelectField
+          v-model="transport"
+          data-testid="conn-transport"
+          :items="[
+            { label: 'streamable_http', value: 'streamable_http' },
+            { label: 'sse', value: 'sse' },
+          ]"
+          class="w-full sm:w-56"
         />
-        <input
-          v-model="url"
-          placeholder="https://…"
-          class="f-url"
-          data-testid="conn-url"
+        <SelectField
+          v-model="authType"
+          data-testid="conn-auth-type"
+          :items="[...Object.entries(AUTH_LABELS).map(([v, label]) => ({ label: label, value: v }))]"
+          class="w-full sm:w-56"
         />
-        <select v-model="transport" data-testid="conn-transport">
-          <option value="streamable_http">streamable_http</option>
-          <option value="sse">sse</option>
-        </select>
-        <select v-model="authType" data-testid="conn-auth-type">
-          <option v-for="(label, v) in AUTH_LABELS" :key="v" :value="v">{{ label }}</option>
-        </select>
-        <input
+        <UInput
           v-if="authType === 'bearer'"
           v-model="bearerToken"
           type="password"
           :placeholder="editId ? 'new token (leave blank to keep existing)' : 'bearer token'"
-          class="f-bearer"
+          class="w-full sm:w-64"
           data-testid="conn-bearer"
         />
         <template v-if="authType === 'oauth'">
-          <input
+          <UInput
             v-model="oauthClientId"
             placeholder="client id (blank: register automatically)"
-            class="f-url"
+            class="w-full sm:w-64"
             data-testid="conn-oauth-client-id"
           />
-          <input
+          <UInput
             v-model="oauthClientSecret"
             type="password"
             :placeholder="editId ? 'client secret (leave blank to keep)' : 'client secret (optional)'"
-            class="f-bearer"
+            class="w-full sm:w-64"
             data-testid="conn-oauth-client-secret"
           />
-          <input
+          <UInput
             v-model="oauthScopes"
             placeholder="scopes (blank: server default)"
-            class="f-bearer"
+            class="w-full sm:w-64"
             data-testid="conn-oauth-scopes"
           />
         </template>
-        <button class="btn-primary" data-testid="add-conn-btn" :disabled="submitting" :aria-busy="submitting" @click="submit">
-          <Icon name="plus" /> {{ submitting ? (editId ? "Saving…" : "Adding…") : (editId ? "Save" : "Add") }}
-        </button>
-        <button v-if="editId" class="btn-ghost" @click="cancelEdit">Cancel</button>
+        <UButton
+          icon="i-lucide-plus"
+          data-testid="add-conn-btn"
+          :disabled="submitting"
+          :aria-busy="submitting"
+          @click="submit"
+        >
+          {{ submitting ? (editId ? "Saving…" : "Adding…") : editId ? "Save" : "Add" }}
+        </UButton>
+        <UButton color="neutral" variant="ghost" v-if="editId" @click="cancelEdit">Cancel</UButton>
       </div>
-
       <DataTable
         :columns="TABLE_COLS"
         :rows="connections"
@@ -333,176 +337,130 @@ const TABLE_COLS = [
         empty-text="No MCP connections yet."
         :row-attrs="{ 'data-testid': 'conn-row' }"
       >
-        <template #row="{ row }">
-          <td class="mono">{{ row.name }}</td>
-          <td class="mono">{{ row.url }}</td>
-          <td><span class="badge">{{ row.transport }}</span></td>
-          <td>
-            <span class="badge" :data-testid="`auth-${row.id}`">{{ AUTH_LABELS[row.authType] ?? row.authType }}</span>
-            <span v-if="row.oauthIssuer" class="muted"> {{ row.oauthIssuer }}</span>
-          </td>
-          <td class="right actions">
-            <button
+        <template #name="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.name }}</div>
+        </template>
+        <template #url="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.url }}</div>
+        </template>
+        <template #transport="{ row }">
+          <UBadge>{{ row.transport }}</UBadge>
+        </template>
+        <template #authType="{ row }">
+          <UBadge :data-testid="`auth-${row.id}`">
+            {{ AUTH_LABELS[row.authType] ?? row.authType }}
+          </UBadge>
+          <span v-if="row.oauthIssuer" class="text-muted"> {{ row.oauthIssuer }}</span>
+        </template>
+        <template #_actions="{ row }">
+          <div class="flex justify-end flex-wrap items-center gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :data-testid="`access-${row.id}`"
-              class="btn-secondary-sm"
               @click="openAccess(row)"
             >
               Access
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :data-testid="`tools-${row.id}`"
-              class="btn-secondary-sm"
               @click="openTools(row)"
             >
               Tools
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :data-testid="`edit-${row.id}`"
-              class="btn-secondary-sm"
               @click="startEdit(row)"
             >
               Edit
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               :data-testid="`delete-${row.id}`"
-              class="btn-danger-sm"
               @click="remove(row)"
             >
-              <Icon name="trash" /> Delete
-            </button>
-          </td>
+              Delete
+            </UButton>
+          </div>
         </template>
       </DataTable>
-
-      <section v-if="toolsConn" class="access" data-testid="conn-tools-panel">
+      <section
+        v-if="toolsConn"
+        class="flex flex-col gap-3 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+        data-testid="conn-tools-panel"
+      >
         <h2>Tools on {{ toolsConn.name }}</h2>
-        <p class="muted">
-          An unconfirmed tool runs as destructive: every call needs approval and step-up.
-          Confirm the class each tool really has. Agents get tools one by one on the agent.
+        <p class="text-muted">
+          An unconfirmed tool runs as destructive: every call needs approval and step-up. Confirm the class
+          each tool really has. Agents get tools one by one on the agent.
         </p>
-        <p v-if="toolsLoading" class="muted">Loading tools…</p>
-        <ul v-else class="grants">
+        <p v-if="toolsLoading" class="text-muted">Loading tools…</p>
+        <ul v-else class="flex flex-col gap-2 text-sm">
           <li v-for="t in tools" :key="t.toolId" data-testid="conn-tool-row">
-            <span class="mono">{{ t.name }}</span>
-            <span
-              class="badge"
-              :data-testid="`tool-status-${t.name}`"
-            >{{ t.effectClassConfirmed ? "confirmed" : "unconfirmed" }}</span>
-            <span v-if="t.readOnlyHint" class="muted">server says read-only</span>
-            <select v-model="toolClass[t.toolId]" :data-testid="`tool-class-${t.name}`">
-              <option v-for="c in EFFECT_CLASSES" :key="c" :value="c">{{ c }}</option>
-            </select>
-            <button
-              class="btn-primary"
-              :data-testid="`tool-confirm-${t.name}`"
-              @click="confirmTool(t)"
-            >
-              Confirm
-            </button>
+            <span class="font-mono text-xs break-all">{{ t.name }}</span>
+            <UBadge :data-testid="`tool-status-${t.name}`">
+              {{ t.effectClassConfirmed ? "confirmed" : "unconfirmed" }}
+            </UBadge>
+            <span v-if="t.readOnlyHint" class="text-muted">server says read-only</span>
+            <SelectField
+              v-model="toolClass[t.toolId]"
+              :data-testid="`tool-class-${t.name}`"
+              :items="EFFECT_CLASSES.map((c) => ({ label: c, value: c }))"
+              class="w-full sm:w-56"
+            />
+            <UButton :data-testid="`tool-confirm-${t.name}`" @click="confirmTool(t)">Confirm</UButton>
           </li>
-          <li v-if="!tools.length" class="muted">No tools discovered.</li>
+          <li v-if="!tools.length" class="text-muted">No tools discovered.</li>
         </ul>
       </section>
-
-      <section v-if="accessConn" class="access" data-testid="conn-access-panel">
+      <section
+        v-if="accessConn"
+        class="flex flex-col gap-3 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+        data-testid="conn-access-panel"
+      >
         <h2>Access to {{ accessConn.name }}</h2>
-        <p class="muted">
-          An agent reaches this server only if both it and the person it acts for are granted.
-          Grant people here, directly or through a group; grant agents on the agent.
+        <p class="text-muted">
+          An agent reaches this server only if both it and the person it acts for are granted. Grant people
+          here, directly or through a group; grant agents on the agent.
         </p>
-        <ul class="grants">
+        <ul class="flex flex-col gap-2 text-sm">
           <li v-for="t in accessGrants" :key="t.user + t.relation" data-testid="conn-grant-row">
-            <span class="badge">{{ t.relation }}</span>
-            <span class="mono">{{ t.user }}</span>
-            <button
+            <UBadge>{{ t.relation }}</UBadge>
+            <span class="font-mono text-xs break-all">{{ t.user }}</span>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
               v-if="t.relation !== 'permitted_agent'"
               :data-testid="`conn-grant-revoke-${t.user}`"
-              class="btn-danger-sm"
               @click="revokeGrant(t)"
             >
               Revoke
-            </button>
+            </UButton>
           </li>
-          <li v-if="!accessGrants.length" class="muted">No grants yet.</li>
+          <li v-if="!accessGrants.length" class="text-muted">No grants yet.</li>
         </ul>
-        <div class="form">
-          <input v-model="grantUser" placeholder="user email" data-testid="conn-grant-user-input" />
-          <button class="btn-primary" data-testid="conn-grant-user-btn" @click="grant('permitted_user')">Grant user</button>
-          <input v-model="grantGroup" placeholder="group name" data-testid="conn-grant-group-input" />
-          <button class="btn-primary" data-testid="conn-grant-group-btn" @click="grant('permitted_group')">Grant group</button>
+        <div class="flex flex-wrap items-center gap-2">
+          <UInput v-model="grantUser" placeholder="user email" data-testid="conn-grant-user-input" />
+          <UButton data-testid="conn-grant-user-btn" @click="grant('permitted_user')">
+            Grant user
+          </UButton>
+          <UInput v-model="grantGroup" placeholder="group name" data-testid="conn-grant-group-input" />
+          <UButton data-testid="conn-grant-group-btn" @click="grant('permitted_group')">
+            Grant group
+          </UButton>
         </div>
       </section>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 1000px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.muted { color: var(--text-muted); font-size: 13px; }
-
-.form {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin-bottom: 16px; align-items: center;
-}
-.form select, .form input {
-  background: var(--bg-elevated); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-.form .f-name   { width: 140px; }
-.form .f-url    { width: 240px; }
-.form .f-bearer { width: 180px; }
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-
-.btn-ghost {
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-ghost:hover { background: var(--bg-hover); }
-
-.btn-secondary-sm {
-  background: transparent; color: var(--text-muted); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 3px 10px; cursor: pointer; font-size: 12px;
-}
-.btn-secondary-sm:hover { background: var(--bg-hover); color: var(--text); }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.right { text-align: right; }
-.actions { display: flex; gap: 6px; justify-content: flex-end; }
-
-.access { margin-top: 24px; }
-.access h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
-.grants { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
-.grants li { display: flex; align-items: center; gap: 8px; }
-
-.badge {
-  border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: 12px; background: var(--fill-muted);
-  color: var(--text-muted); border: 1px solid var(--border);
-}
-</style>

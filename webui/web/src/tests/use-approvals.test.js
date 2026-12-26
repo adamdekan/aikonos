@@ -88,7 +88,7 @@ describe("F37 — conditional, queue-aware approval polling", () => {
     clientMod.get.mockResolvedValue({ approvals: [] });
     // Drain any stray toasts left by a previous test (shared module singleton).
     const { toasts } = useToast();
-    toasts.splice(0, toasts.length);
+    toasts.value = [];
   });
 
   afterEach(() => {
@@ -251,12 +251,12 @@ describe("F37 — conditional, queue-aware approval polling", () => {
 
     vi.advanceTimersByTime(2000);
     await flushPromises();
-    expect(toasts.length).toBe(1);
+    expect(toasts.value.length).toBe(1);
 
     vi.advanceTimersByTime(2000);
     await flushPromises();
     // Second failure stays quiet — no additional toast.
-    expect(toasts.length).toBe(1);
+    expect(toasts.value.length).toBe(1);
 
     vi.useRealTimers();
     resolveStream();

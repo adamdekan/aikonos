@@ -1,4 +1,5 @@
 <script setup>
+import SelectField from "./ui/SelectField.vue";
 import { ref, computed, watch } from "vue";
 import { buildCron, parseCron, describeCron } from "../lib/cron.js";
 
@@ -115,186 +116,99 @@ const description = computed(() => describeCron(currentCron.value));
 </script>
 
 <template>
-  <div class="recurrence-selector">
+  <div class="flex w-full flex-col gap-2">
     <template v-if="!advanced">
-      <div class="rec-row">
-        <select v-model="freq" class="field" data-testid="recurrence-freq">
-          <option value="minutes">Every N minutes</option>
-          <option value="hourly">Hourly</option>
-          <option value="daily">Daily</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
-        </select>
-
-        <select
+      <div class="flex flex-wrap items-center gap-2">
+        <SelectField
+          v-model="freq"
+          data-testid="recurrence-freq"
+          aria-label="Repeats"
+          :items="[
+            { label: 'Every N minutes', value: 'minutes' },
+            { label: 'Hourly', value: 'hourly' },
+            { label: 'Daily', value: 'daily' },
+            { label: 'Weekly', value: 'weekly' },
+            { label: 'Monthly', value: 'monthly' },
+          ]"
+          class="w-full sm:w-56"
+        />
+        <SelectField
           v-if="freq === 'minutes'"
-          v-model.number="interval"
-          class="field"
+          v-model="interval"
           data-testid="cron-interval"
-        >
-          <option v-for="n in MINUTE_INTERVALS" :key="n" :value="n">Every {{ n }} min</option>
-        </select>
-
+          aria-label="Interval"
+          :items="MINUTE_INTERVALS.map((n) => ({ label: `Every ${n} min`, value: n }))"
+          class="w-full sm:w-56"
+        />
         <template v-if="freq === 'hourly'">
-          <select v-model.number="interval" class="field" data-testid="cron-interval">
-            <option v-for="n in HOUR_INTERVALS" :key="n" :value="n">Every {{ n }}h</option>
-          </select>
-          <input
+          <SelectField
+            v-model="interval"
+            data-testid="cron-interval"
+            aria-label="Interval"
+            :items="HOUR_INTERVALS.map((n) => ({ label: `Every ${n}h`, value: n }))"
+            class="w-full sm:w-56"
+          />
+          <UInput
             v-model.number="minute"
-            class="field field-narrow"
+            class="w-28"
             type="number"
             min="0"
             max="59"
             aria-label="Minute"
           />
         </template>
-
-        <input
+        <UInput
           v-if="freq === 'daily' || freq === 'weekly' || freq === 'monthly'"
           v-model="timeValue"
-          class="field field-narrow"
+          class="w-28"
           type="time"
+          aria-label="Time"
           data-testid="cron-time"
         />
-
-        <input
+        <UInput
           v-if="freq === 'monthly'"
           v-model.number="dom"
-          class="field field-narrow"
+          class="w-28"
           type="number"
           min="1"
           max="31"
+          aria-label="Day of month"
           data-testid="cron-dom"
         />
       </div>
-
-      <div v-if="freq === 'weekly'" class="rec-row weekday-row">
-        <button
+      <div v-if="freq === 'weekly'" class="flex flex-wrap items-center gap-1.5">
+        <UButton
           v-for="(label, n) in DAY_LABELS"
           :key="n"
-          type="button"
-          class="weekday-toggle"
-          :class="{ 'weekday-toggle--active': weekdays.includes(n) }"
+          size="sm"
+          :color="weekdays.includes(n) ? 'primary' : 'neutral'"
+          :variant="weekdays.includes(n) ? 'solid' : 'outline'"
+          :aria-pressed="weekdays.includes(n)"
           :data-testid="`weekday-${n}`"
+          :label="label"
           @click="toggleWeekday(n)"
-        >
-          {{ label }}
-        </button>
-        <button type="button" class="weekday-preset" @click="setWeekdayPreset">Weekdays</button>
+        />
+        <UButton size="sm" color="neutral" variant="ghost" label="Weekdays" @click="setWeekdayPreset" />
       </div>
     </template>
-
     <template v-else>
-      <input
+      <UInput
         v-model="rawCron"
-        class="field"
+        class="w-full"
+        aria-label="Cron expression"
         placeholder="Cron expression (e.g. 0 9 * * *)"
         data-testid="new-cron"
       />
     </template>
-
-    <div class="rec-footer">
-      <span class="cron-description" data-testid="cron-description">{{ description }}</span>
-      <button type="button" class="advanced-toggle" data-testid="cron-advanced-toggle" @click="toggleAdvanced">
-        {{ advanced ? "Guided" : "Advanced" }}
-      </button>
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-sm text-muted" data-testid="cron-description">{{ description }}</span>
+      <UButton
+        size="xs"
+        variant="link"
+        data-testid="cron-advanced-toggle"
+        :label="advanced ? 'Guided' : 'Advanced'"
+        @click="toggleAdvanced"
+      />
     </div>
   </div>
 </template>
-
-<style scoped>
-.recurrence-selector {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  width: 100%;
-}
-
-.rec-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.field {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  padding: 0.5rem 0.75rem;
-  outline: none;
-}
-
-.field:focus {
-  border-color: var(--accent-text);
-}
-
-.field-narrow {
-  width: auto;
-  min-width: 5rem;
-}
-
-.weekday-row {
-  gap: 0.375rem;
-}
-
-.weekday-toggle {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-family: var(--font-sans);
-  font-size: 0.75rem;
-  padding: 0.375rem 0.5rem;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-
-.weekday-toggle--active {
-  background: var(--fill-accent);
-  border-color: var(--accent-text);
-  color: var(--accent-text);
-}
-
-.weekday-preset {
-  background: transparent;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-family: var(--font-sans);
-  font-size: 0.75rem;
-  padding: 0.375rem 0.5rem;
-  cursor: pointer;
-}
-
-.weekday-preset:hover {
-  color: var(--text);
-}
-
-.rec-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.cron-description {
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-}
-
-.advanced-toggle {
-  background: transparent;
-  border: none;
-  color: var(--accent-text);
-  font-family: var(--font-sans);
-  font-size: 0.75rem;
-  cursor: pointer;
-  padding: 0;
-  text-decoration: underline;
-  flex-shrink: 0;
-}
-</style>

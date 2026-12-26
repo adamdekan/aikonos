@@ -1,10 +1,9 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, onMounted } from "vue";
 import { listSkills, upsertSkill, deleteSkill } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
-import ToggleSwitch from "../../components/ui/ToggleSwitch.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -152,54 +151,54 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="tool" class="view-icon" />
-      <h1>Tools</h1>
-    </div>
-
-    <div class="banner-info">
-      Adding or editing a tool changes the vocabulary only. Invocation still requires an
-      <strong>Access Control</strong> grant (<code>can_invoke</code>). Scope is derived by the
-      broker and cannot be edited. Built-in effect classes may only be made stricter, not weaker.
-    </div>
-
-    <EmptyState
+  <PageShell title="Tools" icon="i-lucide-wrench">
+    <UAlert color="info" variant="subtle" icon="i-lucide-info">
+      <template #description>
+        Adding or editing a tool changes the vocabulary only. Invocation still requires an
+        <strong>Access Control</strong> grant (<code>can_invoke</code>). Scope is derived by the broker and
+        cannot be edited. Built-in effect classes may only be made stricter, not weaker.
+      </template>
+    </UAlert>
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="admin"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
       <!-- Add custom (MCP) skill form -->
-      <div class="form">
-        <input
+      <div class="flex flex-wrap items-center gap-2">
+        <UInput
           v-model="customToolId"
           placeholder="mcp:<conn>:<tool>"
-          class="tool-id-input"
+          class="w-full sm:w-64"
           data-testid="custom-tool-id"
         />
-        <select
+        <SelectField
           v-model="customEffectClass"
-          class="class-select"
           data-testid="custom-effect-class"
-        >
-          <option v-for="c in EFFECT_CLASSES" :key="c" :value="c">{{ c }}</option>
-        </select>
-        <input
+          :items="EFFECT_CLASSES.map((c) => ({ label: c, value: c }))"
+          class="w-full sm:w-56"
+        />
+        <UInput
           v-model="customDescription"
           placeholder="Description (optional)"
-          class="desc-input"
+          class="w-full sm:w-64"
           data-testid="custom-description"
         />
-        <button class="btn-primary" data-testid="custom-add-btn" @click="addCustom">
-          <Icon name="plus" /> Register skill
-        </button>
+        <UButton icon="i-lucide-plus" data-testid="custom-add-btn" @click="addCustom">
+          Register skill
+        </UButton>
       </div>
-
       <DataTable
         :columns="TABLE_COLS"
         :rows="skills"
@@ -207,117 +206,55 @@ const TABLE_COLS = [
         empty-text="No skills configured. Built-in skills are available by default. Register MCP-backed skills above."
         :row-attrs="{ 'data-testid': 'skill-row' }"
       >
-        <template #row="{ row }">
-          <td class="mono">{{ row.toolId }}</td>
-          <td class="muted">{{ row.executorKind || "—" }}</td>
-          <!-- scope: display-only, never an input (I3) -->
-          <td class="muted scope-cell">{{ row.scope || "—" }}</td>
-          <td>
-            <select
-              v-model="editFor(row.toolId).effectClass"
-              class="class-select"
-              :data-testid="`effect-${row.toolId}`"
-            >
-              <option v-for="c in EFFECT_CLASSES" :key="c" :value="c">{{ c }}</option>
-            </select>
-          </td>
-          <td>
-            <ToggleSwitch
-              v-model="editFor(row.toolId).enabled"
-              :data-testid="`enabled-${row.toolId}`"
-              :aria-label="`Enable ${row.toolId}`"
-            />
-          </td>
-          <td>
-            <input
-              v-model="editFor(row.toolId).description"
-              class="desc-input"
-              placeholder="Description"
-              :data-testid="`desc-${row.toolId}`"
-            />
-          </td>
-          <td class="right">
-            <button
-              :data-testid="`save-${row.toolId}`"
-              class="btn-primary-sm"
-              @click="save(row)"
-            >
-              Save
-            </button>
-            <button
+        <template #toolId="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.toolId }}</div>
+        </template>
+        <template #executorKind="{ row }">
+          <div class="text-muted">{{ row.executorKind || "—" }}</div>
+        </template>
+        <!-- scope: display-only, never an input (I3) -->
+        <template #scope="{ row }">
+          <div class="text-muted text-xs">{{ row.scope || "—" }}</div>
+        </template>
+        <template #effectClass="{ row }">
+          <SelectField
+            v-model="editFor(row.toolId).effectClass"
+            :data-testid="`effect-${row.toolId}`"
+            :items="EFFECT_CLASSES.map((c) => ({ label: c, value: c }))"
+            class="w-full sm:w-56"
+          />
+        </template>
+        <template #enabled="{ row }">
+          <USwitch
+            v-model="editFor(row.toolId).enabled"
+            :data-testid="`enabled-${row.toolId}`"
+            :aria-label="`Enable ${row.toolId}`"
+          />
+        </template>
+        <template #description="{ row }">
+          <UInput
+            v-model="editFor(row.toolId).description"
+            class="w-full sm:w-64"
+            placeholder="Description"
+            :data-testid="`desc-${row.toolId}`"
+          />
+        </template>
+        <template #_actions="{ row }">
+          <div class="flex justify-end">
+            <UButton size="sm" :data-testid="`save-${row.toolId}`" @click="save(row)">Save</UButton>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               :data-testid="`delete-${row.toolId}`"
-              class="btn-danger-sm"
               @click="remove(row)"
             >
-              <Icon name="trash" /> Delete
-            </button>
-          </td>
+              Delete
+            </UButton>
+          </div>
         </template>
       </DataTable>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 1100px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.banner-info {
-  background: var(--fill-muted); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--text-muted); font-size: 13px; margin-bottom: 16px;
-  line-height: 1.5;
-}
-.banner-info code { font-family: var(--font-mono); }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.muted { color: var(--text-muted); font-size: 13px; }
-
-.form {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin-bottom: 16px; align-items: center;
-}
-.form input, .form select {
-  background: var(--bg-elevated); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-.tool-id-input { width: 220px; }
-.class-select  { width: 160px; }
-.desc-input    { width: 200px; }
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-
-.btn-primary-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 3px 10px; font-size: 12px; cursor: pointer; margin-right: 4px;
-}
-.btn-primary-sm:hover { background: var(--accent-hover); }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.right { text-align: right; white-space: nowrap; }
-.scope-cell { font-family: var(--font-mono); }
-</style>

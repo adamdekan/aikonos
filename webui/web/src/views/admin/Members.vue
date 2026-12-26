@@ -1,9 +1,9 @@
 <script setup>
+import FormField from "../../components/ui/FormField.vue";
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, computed, onMounted } from "vue";
 import { listMembers, setUserBlocked, revokeUserSessions } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import Modal from "../../components/ui/Modal.vue";
 import { useToast } from "../../components/ui/useToast.js";
 import { csvEscape } from "./auditExport.js";
@@ -123,45 +123,46 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="users" class="view-icon" />
-      <h1>Members</h1>
-      <div class="spacer"></div>
-      <button
+  <PageShell title="Members" icon="i-lucide-users">
+    <template #actions>
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-download"
         v-if="!forbidden"
-        class="btn-secondary"
         data-testid="export-csv"
         :disabled="loading || filtered.length === 0"
         @click="exportCsv"
       >
-        <Icon name="download" /> Export CSV
-      </button>
-    </div>
-
-    <EmptyState
+        Export CSV
+      </UButton>
+    </template>
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="settings"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <p class="lede">
-        Everyone who has signed in to this organization. Role and group management live in
-        Access Control; this roster is the consolidated directory with sign-in recency and
-        provisioning origin.
+      <p class="max-w-prose text-sm text-muted">
+        Everyone who has signed in to this organization. Role and group management live in Access Control;
+        this roster is the consolidated directory with sign-in recency and provisioning origin.
       </p>
-
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
-      <input
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
+      <UInput
         v-model="filter"
-        class="filter"
+        class="w-full sm:w-64"
         placeholder="Filter by name, email, or subject…"
         data-testid="member-filter"
       />
-
       <DataTable
         :columns="TABLE_COLS"
         :rows="filtered"
@@ -169,153 +170,124 @@ const TABLE_COLS = [
         empty-text="No members have signed in yet."
         :row-attrs="{ 'data-testid': 'member-row' }"
       >
-        <template #row="{ row }">
-          <td>
-            <div class="name">{{ row.name || row.email || row.subject }}</div>
-            <div class="sub mono">{{ row.email || row.subject }}</div>
-          </td>
-          <td>
-            <span :class="row.isAdmin ? 'badge-admin' : 'badge-user'">
-              {{ row.isAdmin ? "admin" : "user" }}
-            </span>
-          </td>
-          <td>
-            <span :class="row.provisioned ? 'origin-jit' : 'origin-manual'">
-              {{ row.provisioned ? "provisioned" : "manual" }}
-            </span>
-          </td>
-          <td>
-            <span
-              :class="row.blocked ? 'status-blocked' : 'status-active'"
-              :data-testid="`member-status-${row.subject}`"
-              :title="row.blocked ? `Blocked by ${row.blockedBy} on ${fmtDate(row.blockedAt)}: ${row.blockReason}` : ''"
-            >{{ row.blocked ? "blocked" : "active" }}</span>
-            <div v-if="row.sessionsRevokedAt" class="sub" :data-testid="`member-revoked-at-${row.subject}`">
-              sessions revoked {{ fmtDate(row.sessionsRevokedAt) }}
-            </div>
-          </td>
-          <td class="muted">{{ fmtDate(row.lastSeen) }}</td>
-          <td class="actions">
-            <button
+        <template #name="{ row }">
+          <div class="text-sm text-highlighted">{{ row.name || row.email || row.subject }}</div>
+          <div class="text-xs text-muted font-mono wrap-break-word">{{ row.email || row.subject }}</div>
+        </template>
+        <template #role="{ row }">
+          <UBadge :color="row.isAdmin ? 'primary' : 'neutral'">
+            {{ row.isAdmin ? "admin" : "user" }}
+          </UBadge>
+        </template>
+        <template #origin="{ row }">
+          <UBadge :color="row.provisioned ? 'success' : 'neutral'">
+            {{ row.provisioned ? "provisioned" : "manual" }}
+          </UBadge>
+        </template>
+        <template #status="{ row }">
+          <UBadge
+            :color="row.blocked ? 'error' : 'success'"
+            :data-testid="`member-status-${row.subject}`"
+            :title="
+              row.blocked
+                ? `Blocked by ${row.blockedBy} on ${fmtDate(row.blockedAt)}: ${row.blockReason}`
+                : ''
+            "
+          >
+            {{ row.blocked ? "blocked" : "active" }}
+          </UBadge>
+          <div
+            v-if="row.sessionsRevokedAt"
+            class="text-xs text-muted"
+            :data-testid="`member-revoked-at-${row.subject}`"
+          >
+            sessions revoked {{ fmtDate(row.sessionsRevokedAt) }}
+          </div>
+        </template>
+        <template #lastSeen="{ row }">
+          <div class="text-muted">{{ fmtDate(row.lastSeen) }}</div>
+        </template>
+        <template #_actions="{ row }">
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
               v-if="!row.blocked"
-              class="btn-danger-sm"
               :data-testid="`member-block-${row.subject}`"
               @click="ask('block', row)"
-            >Block</button>
-            <button
+            >
+              Block
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               v-else
-              class="btn-secondary-sm"
               :data-testid="`member-unblock-${row.subject}`"
               @click="ask('unblock', row)"
-            >Unblock</button>
-            <button
-              class="btn-secondary-sm"
+            >
+              Unblock
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :data-testid="`member-revoke-sessions-${row.subject}`"
               @click="ask('revoke', row)"
-            >Revoke sessions</button>
-          </td>
+            >
+              Revoke sessions
+            </UButton>
+          </div>
         </template>
       </DataTable>
     </template>
-
-    <Modal :open="!!pending" :title="pending ? ACTIONS[pending.kind].title : ''" @close="pending = null">
+    <Modal
+      :open="!!pending"
+      :title="pending ? ACTIONS[pending.kind].title : ''"
+      @close="pending = null"
+    >
       <template v-if="pending">
-        <p class="lede">
+        <p class="max-w-prose text-sm text-muted">
           {{ pending.member.name || pending.member.email || pending.member.subject }}
         </p>
-        <label class="reason-label" for="revocation-reason">Reason (recorded in the audit log)</label>
-        <textarea
-          id="revocation-reason"
-          v-model="reason"
-          class="reason"
-          rows="3"
-          maxlength="500"
-          data-testid="revocation-reason"
-        ></textarea>
-        <div v-if="actionError" class="banner-err" data-testid="revocation-error">{{ actionError }}</div>
+        <FormField label="Reason (recorded in the audit log)">
+          <UTextarea
+            v-model="reason"
+            class="w-full"
+            :rows="3"
+            maxlength="500"
+            data-testid="revocation-reason"
+          />
+        </FormField>
+        <UAlert
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          v-if="actionError"
+          data-testid="revocation-error"
+        >
+          <template #description>{{ actionError }}</template>
+        </UAlert>
       </template>
       <template #footer>
-        <button class="btn-secondary" data-testid="revocation-cancel" @click="pending = null">Cancel</button>
-        <button
-          class="btn-danger"
+        <UButton
+          color="neutral"
+          variant="outline"
+          data-testid="revocation-cancel"
+          @click="pending = null"
+        >
+          Cancel
+        </UButton>
+        <UButton
+          color="error"
           data-testid="revocation-confirm"
           :disabled="acting || !reason.trim()"
           @click="confirmAction"
-        >{{ pending ? ACTIONS[pending.kind].verb : "" }}</button>
+        >
+          {{ pending ? ACTIONS[pending.kind].verb : "" }}
+        </UButton>
       </template>
     </Modal>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 940px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-.spacer { flex: 1; }
-
-.lede { color: var(--text-muted); font-size: 13px; line-height: 1.6; margin: 0 0 16px; max-width: 68ch; }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.filter {
-  width: 320px; max-width: 100%;
-  background: var(--bg-elevated); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 11px; font-size: 13px; margin-bottom: 16px;
-}
-.filter:focus { outline: none; border-color: var(--accent-text); }
-
-.name { font-size: 14px; }
-.sub { font-size: 12px; color: var(--text-faint); }
-.mono { font-family: var(--font-mono); }
-.muted { color: var(--text-muted); font-size: 13px; }
-
-.badge-admin, .badge-user, .origin-jit, .origin-manual {
-  font-size: 11px; font-weight: 500; border-radius: 4px; padding: 2px 8px;
-}
-.badge-admin { color: var(--accent-text); background: var(--fill-accent); }
-.badge-user  { color: var(--text-faint); background: var(--fill-muted); }
-.origin-jit    { color: var(--ok); background: var(--fill-ok); }
-.origin-manual { color: var(--text-faint); background: var(--fill-muted); }
-
-.status-active, .status-blocked { font-size: 11px; font-weight: 500; border-radius: 4px; padding: 2px 8px; }
-.status-active  { color: var(--ok); background: var(--fill-ok); }
-.status-blocked { color: var(--danger); background: var(--fill-danger); }
-.actions { text-align: right; white-space: nowrap; }
-.actions button + button { margin-left: 6px; }
-.reason-label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 6px; }
-.reason {
-  width: 100%; box-sizing: border-box; resize: vertical;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 10px; font-size: 13px; font-family: inherit; margin-bottom: 10px;
-}
-.btn-secondary-sm, .btn-danger-sm {
-  background: transparent; border-radius: var(--radius-sm);
-  padding: 4px 10px; font-size: 12px; cursor: pointer;
-}
-.btn-secondary-sm { color: var(--text); border: 1px solid var(--border); }
-.btn-secondary-sm:hover { background: var(--bg-hover); }
-.btn-danger-sm { color: var(--danger); border: 1px solid var(--danger); }
-.btn-danger-sm:hover { background: var(--fill-danger); }
-.btn-danger {
-  background: var(--fill-danger); color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer; margin-left: 8px;
-}
-.btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.btn-secondary {
-  display: inline-flex; align-items: center; gap: 5px;
-  background: transparent; color: var(--text-muted);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-secondary:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-</style>

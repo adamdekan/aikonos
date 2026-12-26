@@ -1,9 +1,15 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
-import { listRateLimitPolicies, setRateLimitPolicy, deleteRateLimitPolicy } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
+import {
+  listRateLimitPolicies,
+  setRateLimitPolicy,
+  deleteRateLimitPolicy,
+  listAgents,
+  listLlmProviders,
+} from "../../api/admin.js";
+import SelectField from "../../components/ui/SelectField.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import FormField from "../../components/ui/FormField.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
@@ -35,18 +41,40 @@ async function load() {
   }
 }
 
-onMounted(load);
+// The broker matches both by id, so they are picked, not typed.
+const agentItems = ref([{ label: "All agents", value: "" }]);
+const providerItems = ref([{ label: "All providers", value: "" }]);
+
+async function loadChoices() {
+  const add = (items, rows) => {
+    items.value = [items.value[0], ...(rows ?? []).map((r) => ({ label: r.name || r.id, value: r.id }))];
+  };
+  try {
+    const [agents, providers] = await Promise.all([listAgents(), listLlmProviders()]);
+    add(agentItems, agents?.agents);
+    add(providerItems, providers?.providers);
+  } catch (e) {
+    error.value = `Could not load agents and providers: ${e.message}`;
+  }
+}
+
+onMounted(async () => {
+  await load();
+  if (!forbidden.value) await loadChoices();
+});
 
 async function submit() {
   error.value = "";
-  const rpm = rpmLimit.value.trim() === "" ? undefined : parseInt(rpmLimit.value, 10);
-  const tpm = tpmLimit.value.trim() === "" ? undefined : parseInt(tpmLimit.value, 10);
+  // A number input yields a number, or "" when empty.
+  const limit = (v) => (String(v).trim() === "" ? undefined : parseInt(v, 10));
+  const rpm = limit(rpmLimit.value);
+  const tpm = limit(tpmLimit.value);
   if (rpm !== undefined && (isNaN(rpm) || rpm < 0)) { error.value = "RPM must be a non-negative integer."; return; }
   if (tpm !== undefined && (isNaN(tpm) || tpm < 0)) { error.value = "TPM must be a non-negative integer."; return; }
   try {
     const resp = await setRateLimitPolicy({
-      agentId:  agentId.value.trim()  || undefined,
-      provider: provider.value.trim() || undefined,
+      agentId:  agentId.value  || undefined,
+      provider: provider.value || undefined,
       rpmLimit: rpm,
       tpmLimit: tpm,
     });
@@ -97,57 +125,60 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="gauge" class="view-icon" />
-      <h1>Rate Limits</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Rate Limits" icon="i-lucide-gauge">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="settings"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
       <!-- Add policy form -->
-      <div class="form">
-        <input
+      <div class="flex flex-wrap items-center gap-2">
+        <SelectField
           v-model="agentId"
-          placeholder="leave blank for all agents"
-          class="field-agent"
+          :items="agentItems"
+          searchable
+          aria-label="Agent"
+          class="w-full sm:w-64"
           data-testid="policy-agent-id"
         />
-        <input
+        <SelectField
           v-model="provider"
-          placeholder="leave blank for all providers"
-          class="field-provider"
+          :items="providerItems"
+          aria-label="Provider"
+          class="w-full sm:w-64"
           data-testid="policy-provider"
         />
-        <input
+        <UInput
           v-model="rpmLimit"
           type="number"
           min="0"
-          placeholder="leave blank for unlimited"
-          class="field-limit"
+          placeholder="RPM, blank = unlimited"
+          aria-label="Requests per minute"
+          class="w-full sm:w-56"
           data-testid="policy-rpm-limit"
         />
-        <input
+        <UInput
           v-model="tpmLimit"
           type="number"
           min="0"
-          placeholder="leave blank for unlimited"
-          class="field-limit"
+          placeholder="TPM, blank = unlimited"
+          aria-label="Tokens per minute"
+          class="w-full sm:w-56"
           data-testid="policy-tpm-limit"
         />
-        <button class="btn-primary" data-testid="add-policy-btn" @click="submit">
-          <Icon name="plus" /> Add Policy
-        </button>
+        <UButton icon="i-lucide-plus" data-testid="add-policy-btn" @click="submit">Add Policy</UButton>
       </div>
-
       <DataTable
         :columns="TABLE_COLS"
         :rows="policies"
@@ -155,67 +186,29 @@ const TABLE_COLS = [
         empty-text="No rate limit policies — all agents and providers are unrestricted."
         :row-attrs="{ 'data-testid': 'policy-row' }"
       >
-        <template #row="{ row }">
-          <td class="mono">{{ row.agentId ?? "—" }}</td>
-          <td class="mono">{{ row.provider ?? "—" }}</td>
-          <td>{{ fmtLimit(row.rpmLimit) }}</td>
-          <td>{{ fmtLimit(row.tpmLimit) }}</td>
-          <td class="right">
-            <button
+        <template #agentId="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.agentId ?? "—" }}</div>
+        </template>
+        <template #provider="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.provider ?? "—" }}</div>
+        </template>
+        <template #rpmLimit="{ row }">{{ fmtLimit(row.rpmLimit) }}</template>
+        <template #tpmLimit="{ row }">{{ fmtLimit(row.tpmLimit) }}</template>
+        <template #_actions="{ row }">
+          <div class="flex justify-end">
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               :data-testid="`delete-${row.id}`"
-              class="btn-danger-sm"
               @click="remove(row)"
             >
-              <Icon name="trash" /> Delete
-            </button>
-          </td>
+              Delete
+            </UButton>
+          </div>
         </template>
       </DataTable>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 900px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.form {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin-bottom: 16px; align-items: center;
-}
-.form input {
-  background: var(--bg-elevated); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-.form .field-agent    { width: 200px; }
-.form .field-provider { width: 180px; }
-.form .field-limit    { width: 180px; }
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.right { text-align: right; }
-</style>

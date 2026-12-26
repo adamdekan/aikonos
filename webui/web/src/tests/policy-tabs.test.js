@@ -56,21 +56,21 @@ describe("PolicyTabs.vue", () => {
     }
   });
 
-  it("?tab=simulator shows Policy Simulator h1 and simulator tab is active", async () => {
+  it("?tab=simulator shows the Policy Simulator panel and simulator tab is active", async () => {
     const { w } = await mountAt("/admin/policy?tab=simulator");
-    // Panel h1 must be the simulator's — not the audit stream's
-    expect(w.find("h1").text()).toBe("Policy Simulator");
+    // The panel heading must be the simulator's — not the audit stream's
+    expect(w.find("h2").text()).toBe("Policy Simulator");
     const simBtn = w.find('[data-testid="policy-tab-simulator"]');
-    expect(simBtn.classes()).toContain("active");
+    expect(simBtn.attributes("aria-current")).toBe("page");
     const auditBtn = w.find('[data-testid="policy-tab-audit"]');
-    expect(auditBtn.classes()).not.toContain("active");
+    expect(auditBtn.attributes("aria-current")).toBeUndefined();
   });
 
   it("no ?tab → defaults to Audit (audit tab active)", async () => {
     const { w } = await mountAt("/admin/policy");
     const auditBtn = w.find('[data-testid="policy-tab-audit"]');
-    expect(auditBtn.classes()).toContain("active");
-    expect(w.find("h1").text()).toBe("Audit Stream");
+    expect(auditBtn.attributes("aria-current")).toBe("page");
+    expect(w.find("h2").text()).toBe("Audit Stream");
   });
 
   it("clicking decisions tab updates route.query.tab and shows Decision Trace panel", async () => {
@@ -79,7 +79,7 @@ describe("PolicyTabs.vue", () => {
     await flushPromises();
     expect(router.currentRoute.value.query.tab).toBe("decisions");
     const decisionsBtn = w.find('[data-testid="policy-tab-decisions"]');
-    expect(decisionsBtn.classes()).toContain("active");
-    expect(w.find("h1").text()).toBe("Decision Trace");
+    expect(decisionsBtn.attributes("aria-current")).toBe("page");
+    expect(w.find("h2").text()).toBe("Decision Trace");
   });
 });

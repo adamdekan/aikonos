@@ -11,8 +11,6 @@ import { get, post } from "../api/client.js";
 import { decideApproval, withdrawApproval } from "../api/approvals.js";
 import ArgsView from "./ArgsView.vue";
 import { revealHidden } from "../lib/revealHidden.js";
-import Icon from "./Icon.vue";
-import ToggleSwitch from "./ui/ToggleSwitch.vue";
 
 const AWAITING_APPROVAL = 4; // broker TaskStatus
 
@@ -116,92 +114,73 @@ async function respond(approved) {
 <template>
   <section
     ref="root"
-    class="ac"
+    class="flex max-w-xl flex-col gap-3 rounded-lg border border-primary/50 bg-(--bg-elevated) p-4"
     role="group"
     :aria-label="`Approval for ${request.toolId}`"
     :data-testid="`chat-approval-${id}`"
   >
-    <header class="ac-head">
-      <Icon name="tool" :size="14" />
-      <code class="ac-tool">{{ request.toolId }}</code>
-      <span class="ac-pill" :class="{ 'ac-pill--stepup': request.stepUp }">
+    <header class="flex flex-wrap items-center gap-2">
+      <UIcon name="i-lucide-wrench" class="size-4 text-primary" />
+      <code class="min-w-0 font-mono text-sm font-semibold break-all">{{ request.toolId }}</code>
+      <UBadge :color="request.stepUp ? 'warning' : 'primary'">
         {{ request.stepUp ? "STEP-UP" : "APPROVAL" }}
-      </span>
+      </UBadge>
     </header>
-
-    <p v-if="request.reason" class="ac-reason">{{ revealHidden(request.reason) }}</p>
-
-    <details class="ac-args" open>
-      <summary>Arguments</summary>
+    <p v-if="request.reason" class="ac-reason text-sm whitespace-pre-wrap text-muted">
+      {{ revealHidden(request.reason) }}
+    </p>
+    <details class="ac-args rounded-md border border-default bg-default p-3" open>
+      <summary class="mb-2 cursor-pointer text-sm font-medium">Arguments</summary>
       <ArgsView :args="request.args ?? null" />
     </details>
-
-    <p v-if="gone" class="ac-gone" role="status" :data-testid="`chat-approval-gone-${id}`">{{ gone }}</p>
+    <p v-if="gone" class="text-sm text-warning" role="status" :data-testid="`chat-approval-gone-${id}`">
+      {{ gone }}
+    </p>
     <template v-else>
-      <p v-if="waitingFor" class="ac-waiting" role="status" :data-testid="`chat-approval-waiting-${id}`">
+      <div
+        v-if="waitingFor"
+        class="text-sm text-muted"
+        role="status"
+        :data-testid="`chat-approval-waiting-${id}`"
+      >
         Waiting for {{ waitingFor }} more approver{{ waitingFor === 1 ? "" : "s" }}.
-        <template v-if="!voted">You cannot approve your own request; they decide from their Inbox.</template>
-      </p>
-
-      <label v-if="highRisk && !waitingFor" class="ac-review">
-        <ToggleSwitch
-          v-model="reviewed"
-          aria-label="I have reviewed the arguments"
-          :data-testid="`chat-approval-reviewed-${id}`"
-        />
-        <span>I have reviewed the arguments</span>
-      </label>
-
-      <p v-if="error" class="ac-error" role="alert">{{ error }}</p>
-
-      <div class="ac-actions">
-        <button
-          class="ac-btn"
+        <template v-if="!voted">
+          You cannot approve your own request; they decide from their Inbox.
+        </template>
+      </div>
+      <USwitch
+        v-if="highRisk && !waitingFor"
+        label="I have reviewed the arguments"
+        v-model="reviewed"
+        aria-label="I have reviewed the arguments"
+        :data-testid="`chat-approval-reviewed-${id}`"
+      />
+      <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
+      <div class="flex justify-end gap-2">
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
           :disabled="!!busy"
           :aria-busy="busy === 'deny'"
           :data-testid="`chat-deny-${id}`"
           @click="respond(false)"
-        >{{ busy === "deny" ? (waitingFor ? "Withdrawing…" : "Denying…") : waitingFor ? "Withdraw" : "Deny" }}</button>
-        <button
+        >
+          {{
+            busy === "deny" ? (waitingFor ? "Withdrawing…" : "Denying…") : waitingFor ? "Withdraw" : "Deny"
+          }}
+        </UButton>
+        <UButton
+          size="sm"
           v-if="!waitingFor"
-          class="ac-btn ac-approve"
           :disabled="!!busy || (highRisk && !reviewed)"
           :aria-busy="busy === 'approve'"
           :data-testid="`chat-approve-${id}`"
           @click="respond(true)"
-        >{{ busy === "approve" ? "Approving…" : "Approve" }}</button>
+        >
+          {{ busy === "approve" ? "Approving…" : "Approve" }}
+        </UButton>
       </div>
     </template>
   </section>
 </template>
-
-<style scoped>
-.ac {
-  display: flex; flex-direction: column; gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm);
-}
-.ac-head { display: flex; align-items: center; gap: var(--space-2); color: var(--text); }
-.ac-tool { flex: 1; font-family: var(--font-mono); font-size: 0.875rem; }
-.ac-pill {
-  font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.05em;
-  padding: var(--space-1) var(--space-2); border-radius: 999px;
-  background: var(--fill-muted); color: var(--text-muted); border: 1px solid var(--border);
-}
-.ac-pill--stepup { background: var(--fill-accent); color: var(--accent-text); border-color: var(--accent-text); }
-.ac-reason, .ac-waiting, .ac-gone, .ac-error { margin: 0; font-size: 0.875rem; }
-.ac-reason { color: var(--text-muted); }
-.ac-waiting, .ac-gone { color: var(--text); }
-.ac-error { color: var(--danger); }
-.ac-args summary { cursor: pointer; font-size: 0.75rem; color: var(--text-muted); }
-.ac-args[open] summary { margin-bottom: var(--space-2); }
-.ac-review { display: flex; align-items: center; gap: var(--space-2); font-size: 0.8125rem; color: var(--text-muted); }
-.ac-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
-.ac-btn {
-  padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm);
-  border: 1px solid var(--border); background: transparent; color: var(--text);
-  font-family: var(--font-sans); font-size: 0.875rem; cursor: pointer;
-}
-.ac-approve { background: var(--ok); border-color: transparent; color: var(--text-on-status); }
-.ac-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-</style>

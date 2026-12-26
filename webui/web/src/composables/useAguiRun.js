@@ -296,6 +296,12 @@ export function useAguiRun({
   // ── stop (user-initiated abort) ───────────────────────────────────────────
 
   function stop() {
+    if (running.value) {
+      // Keep the cut-off visible: a partial answer reads like a full one.
+      currentAssistant().stopped = true;
+      chatStore.persist();
+      persistSessionMessages();
+    }
     abortController?.abort();
     running.value = false;
     textStreaming.value = false;

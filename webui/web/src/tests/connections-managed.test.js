@@ -25,7 +25,6 @@ describe("Connections.vue — tenant-managed OneDrive", () => {
     vi.clearAllMocks();
   });
   afterEach(() => {
-    document.body.innerHTML = "";
   });
 
   it("shows a managed badge and hides Revoke for a managed onedrive entry", async () => {

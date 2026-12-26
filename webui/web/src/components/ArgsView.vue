@@ -31,34 +31,53 @@ function hidden(...texts) {
 
 <template>
   <!-- Empty / absent state -->
-  <p v-if="!args || Object.keys(args).length === 0" class="args-empty">
-    No arguments
-  </p>
-
-  <dl v-else class="args-list">
+  <p v-if="!args || Object.keys(args).length === 0" class="text-sm text-dimmed italic">No arguments</p>
+  <dl v-else class="flex flex-col gap-2">
     <template v-for="(val, key) in args" :key="key">
       <!-- Scalar row -->
-      <div v-if="isScalar(val)" class="arg-row">
-        <dt class="arg-key">{{ revealHidden(key) }}</dt>
-        <dd class="arg-val">{{ stringify(val) }}<span v-if="hidden(key, val)" class="arg-hidden">hidden characters</span></dd>
+      <div v-if="isScalar(val)" class="arg-row grid grid-cols-[minmax(5rem,30%)_1fr] items-baseline gap-x-3">
+        <dt class="truncate text-sm text-muted">{{ revealHidden(key) }}</dt>
+        <dd class="font-mono text-sm break-words wrap-anywhere whitespace-pre-wrap text-default">
+          {{ stringify(val)
+          }}<span
+            v-if="hidden(key, val)"
+            class="arg-hidden ms-2 rounded-md border border-error px-1 font-sans text-xs whitespace-nowrap text-error"
+            >hidden characters</span
+          >
+        </dd>
       </div>
-
       <!-- Depth cap: render as compact pre rather than recurse endlessly -->
-      <div v-else-if="depth >= MAX_DEPTH" class="arg-row arg-row--deep">
-        <dt class="arg-key">{{ revealHidden(key) }}</dt>
-        <dd class="arg-val arg-val--pre">{{ revealHidden(JSON.stringify(val)) }}<span v-if="hidden(key, JSON.stringify(val))" class="arg-hidden">hidden characters</span></dd>
+      <div
+        v-else-if="depth >= MAX_DEPTH"
+        class="arg-row grid grid-cols-[minmax(5rem,30%)_1fr] items-baseline gap-x-3"
+      >
+        <dt class="truncate text-sm text-muted">{{ revealHidden(key) }}</dt>
+        <dd
+          class="rounded-md border border-default bg-default p-2 font-mono text-sm wrap-anywhere whitespace-pre-wrap text-default"
+        >
+          {{ revealHidden(JSON.stringify(val))
+          }}<span
+            v-if="hidden(key, JSON.stringify(val))"
+            class="arg-hidden ms-2 rounded-md border border-error px-1 font-sans text-xs whitespace-nowrap text-error"
+            >hidden characters</span
+          >
+        </dd>
       </div>
-
       <!-- Nested object/array — native <details>, open so nothing an approver
            signs off on is hidden by default (M-28) -->
-      <div v-else class="arg-row arg-row--nested">
-        <details class="arg-details" open>
-          <summary class="arg-summary">
-            <span class="arg-key">{{ revealHidden(key) }}</span>
-            <span v-if="hidden(key)" class="arg-hidden">hidden characters</span>
-            <span class="arg-count">{{ countLabel(val) }}</span>
+      <div v-else class="arg-row">
+        <details class="w-full [&[open]>summary>.args-chevron]:rotate-90" open>
+          <summary class="flex cursor-pointer list-none items-center gap-2 py-1 text-sm select-none">
+            <UIcon name="i-lucide-chevron-right" class="args-chevron size-3.5 shrink-0 text-dimmed" />
+            <span class="truncate text-sm text-muted">{{ revealHidden(key) }}</span>
+            <span
+              v-if="hidden(key)"
+              class="arg-hidden ms-2 rounded-md border border-error px-1 font-sans text-xs whitespace-nowrap text-error"
+              >hidden characters</span
+            >
+            <span class="font-mono text-xs text-dimmed">{{ countLabel(val) }}</span>
           </summary>
-          <div class="arg-nested">
+          <div class="ps-4 pt-1">
             <ArgsView :args="val" :depth="depth + 1" />
           </div>
         </details>
@@ -66,121 +85,3 @@ function hidden(...texts) {
     </template>
   </dl>
 </template>
-
-<style scoped>
-.args-empty {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--text-faint);
-  font-style: italic;
-}
-
-.args-list {
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.arg-row {
-  display: grid;
-  grid-template-columns: minmax(80px, 30%) 1fr;
-  column-gap: var(--space-3);
-  align-items: baseline;
-}
-
-.arg-key {
-  font-family: var(--font-sans);
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  /* dt reset */
-  margin: 0;
-  padding: 0;
-}
-
-.arg-val {
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-  color: var(--text);
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  /* keep newlines and runs of spaces visible (M-28) */
-  white-space: pre-wrap;
-  /* dd reset */
-  margin: 0;
-  padding: 0;
-}
-
-.arg-val--pre {
-  white-space: pre-wrap;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2);
-}
-
-/* Nested row spans full width; no grid columns */
-.arg-row--nested {
-  display: block;
-}
-
-.arg-details {
-  width: 100%;
-}
-
-.arg-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  cursor: pointer;
-  list-style: none; /* hide default triangle in some browsers */
-  font-size: 0.8125rem;
-  padding: var(--space-1) 0;
-  user-select: none;
-}
-
-/* Custom expand marker */
-.arg-summary::before {
-  content: "▸";
-  display: inline-block;
-  font-size: 0.625rem;
-  color: var(--text-faint);
-  transition: transform 0.15s;
-  flex-shrink: 0;
-}
-
-.arg-details[open] > .arg-summary::before {
-  transform: rotate(90deg);
-}
-
-/* Remove default <details> marker in WebKit */
-.arg-summary::-webkit-details-marker {
-  display: none;
-}
-
-.arg-hidden {
-  margin-left: var(--space-2);
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  font-family: var(--font-sans);
-  font-size: 0.6875rem;
-  white-space: nowrap;
-}
-
-.arg-count {
-  color: var(--text-faint);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-}
-
-.arg-nested {
-  padding-left: var(--space-4);
-  padding-top: var(--space-1);
-}
-</style>

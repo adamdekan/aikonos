@@ -203,7 +203,7 @@ The [documentation site](docs-site/) ships with the stack and answers at
 |-----------|-----------|
 | broker | Go 1.27, Postgres with row-level security, NATS, Vault, MinIO |
 | agent-gateway | Node 22, TypeScript |
-| webui | Vue 3, Vite, Fastify |
+| webui | Vue 3, Nuxt UI v4 (Tailwind CSS 4), Vite, Fastify |
 | desktop | Rust 1.99, GPUI Kit |
 | Decisions | OpenFGA for access, OPA for routing, Biscuit for capabilities |
 | Identity | Keycloak by default; any OIDC provider works |

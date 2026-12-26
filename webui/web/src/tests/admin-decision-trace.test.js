@@ -110,7 +110,6 @@ describe("DecisionTrace.vue", () => {
     // Steps render
     const steps = w.findAll("[data-testid='step-row']");
     expect(steps.length).toBe(2);
-    // ui-set: EmptyState component is available (not rendered when steps present)
     expect(w.find("[data-testid='forbidden']").exists()).toBe(false);
 
     // DENY step content

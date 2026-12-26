@@ -26,6 +26,7 @@ import * as agentsApi from "../api/agents.js";
 import RecurrenceSelector from "../components/RecurrenceSelector.vue";
 import * as schedApiView from "../api/schedules.js";
 import { localTz } from "../lib/cron.js";
+import { choose, isChecked, selectOptions, selectValue, setChecked } from "./ui.js";
 
 // The RecurrenceSelector emits guided cron with a CRON_TZ=<viewer zone> prefix
 // (so the broker evaluates fields in the creator's zone). Pin the exact full
@@ -106,7 +107,7 @@ describe("Schedules.vue", () => {
     await flushPromises();
 
     await w.find("[data-testid='new-prompt']").setValue("daily report");
-    await w.find("[data-testid='new-kind']").setValue("CRON");
+    await choose(w.find("[data-testid='new-kind']"), "CRON");
     // Submitting without touching the recurrence selector relies on its default (daily 09:00).
     await w.find("[data-testid='create-schedule-form']").trigger("submit");
     await flushPromises();
@@ -127,13 +128,13 @@ describe("Schedules.vue", () => {
     await flushPromises();
 
     await w.find("[data-testid='new-prompt']").setValue("daily report");
-    await w.find("[data-testid='new-tool-doc.read']").setValue(true);
+    await setChecked(w.find("[data-testid='new-tool-doc.read']"), true);
     await w.find("[data-testid='create-schedule-form']").trigger("submit");
     await flushPromises();
 
     expect(schedApiView.createSchedule).toHaveBeenCalledWith(expect.objectContaining({ approvedTools: ["doc.read"] }));
     expect(w.find(`[data-testid='approved-tools-${SAMPLE_SCHED.id}']`).text()).toContain("doc.read");
-    expect(w.find("[data-testid='new-tool-doc.read']").element.checked).toBe(false);
+    expect(isChecked(w.find("[data-testid='new-tool-doc.read']"))).toBe(false);
   });
 
   it("changing the recurrence selector's frequency/time updates the emitted cronExpr", async () => {
@@ -145,8 +146,8 @@ describe("Schedules.vue", () => {
     await flushPromises();
 
     await w.find("[data-testid='new-prompt']").setValue("weekly report");
-    await w.find("[data-testid='new-kind']").setValue("CRON");
-    await w.find("[data-testid='recurrence-freq']").setValue("weekly");
+    await choose(w.find("[data-testid='new-kind']"), "CRON");
+    await choose(w.find("[data-testid='recurrence-freq']"), "weekly");
     // default weekly preset is Mon-Fri ([1,2,3,4,5]); toggle Sat on to prove the
     // control drives the emitted cronExpr.
     await w.find("[data-testid='weekday-6']").trigger("click");
@@ -169,8 +170,8 @@ describe("Schedules.vue", () => {
 
     // Drive the selector to a different recurrence than the default.
     await w.find("[data-testid='new-prompt']").setValue("weekly report");
-    await w.find("[data-testid='new-kind']").setValue("CRON");
-    await w.find("[data-testid='recurrence-freq']").setValue("weekly");
+    await choose(w.find("[data-testid='new-kind']"), "CRON");
+    await choose(w.find("[data-testid='recurrence-freq']"), "weekly");
     await w.find("[data-testid='cron-time']").setValue("14:30");
     expect(w.find("[data-testid='cron-description']").text()).toBe("Every weekday at 14:30");
 
@@ -346,9 +347,9 @@ describe("Schedules.vue", () => {
     await w.find("[data-testid='edit-s1']").trigger("click");
     await flushPromises();
     for (const t of legacy.approvedTools) {
-      expect(w.find(`[data-testid='edit-tool-s1-${t}']`).element.checked).toBe(true);
+      expect(isChecked(w.find(`[data-testid='edit-tool-s1-${t}']`))).toBe(true);
     }
-    await w.find("[data-testid='edit-tool-s1-web.fetch']").setValue(false);
+    await setChecked(w.find("[data-testid='edit-tool-s1-web.fetch']"), false);
     await w.find("[data-testid='save-s1']").trigger("click");
     await flushPromises();
 
@@ -461,7 +462,7 @@ describe("Schedules.vue", () => {
     schedApiView.createSchedule.mockResolvedValue({ schedule: SAMPLE_SCHED });
     const w = await mountView();
 
-    const opts = w.findAll("[data-testid='new-actor'] option").map(o => o.text());
+    const opts = selectOptions(w.find("[data-testid='new-actor']")).map((o) => o.label);
     expect(opts).toEqual(["No agent", "Reporter"]);
     await w.find("[data-testid='new-prompt']").setValue("p");
     await w.find("[data-testid='create-schedule-form']").trigger("submit");
@@ -477,8 +478,8 @@ describe("Schedules.vue", () => {
     schedApiView.createSchedule.mockResolvedValue({ schedule: SAMPLE_SCHED });
     const w = await mountView();
 
-    expect(w.find("[data-testid='new-actor']").element.value).toBe("");
-    await w.find("[data-testid='new-actor']").setValue("a-2");
+    expect(selectValue(w.find("[data-testid='new-actor']"))).toBe("");
+    await choose(w.find("[data-testid='new-actor']"), "a-2");
     await w.find("[data-testid='new-prompt']").setValue("p");
     await w.find("[data-testid='create-schedule-form']").trigger("submit");
     await flushPromises();
@@ -495,9 +496,9 @@ describe("Schedules.vue", () => {
     await w.find("[data-testid='edit-s1']").trigger("click");
     await flushPromises();
     const picker = w.find("[data-testid='edit-actor-s1']");
-    expect(picker.findAll("option").map(o => o.text())).toEqual(["No agent", "One", "Two"]);
-    expect(picker.element.value).toBe("");
-    await picker.setValue("a-2");
+    expect(selectOptions(picker).map((o) => o.label)).toEqual(["No agent", "One", "Two"]);
+    expect(selectValue(picker)).toBe("");
+    await choose(picker, "a-2");
     await w.find("[data-testid='save-s1']").trigger("click");
     await flushPromises();
     expect(schedApiView.updateSchedule).toHaveBeenCalledWith("s1", expect.objectContaining({ actorAgentId: "a-2" }));
@@ -512,7 +513,7 @@ describe("Schedules.vue", () => {
 
     await w.find("[data-testid='edit-s1']").trigger("click");
     await flushPromises();
-    expect(w.find("[data-testid='edit-actor-s1']").element.value).toBe("a-1");
+    expect(selectValue(w.find("[data-testid='edit-actor-s1']"))).toBe("a-1");
     await w.find("[data-testid='save-s1']").trigger("click");
     await flushPromises();
     expect(schedApiView.updateSchedule.mock.calls[0][1].actorAgentId).toBeUndefined();
@@ -524,7 +525,7 @@ describe("Schedules.vue", () => {
     const w = await mountView();
 
     await w.find("[data-testid='new-prompt']").setValue("p");
-    await w.find("[data-testid='new-kind']").setValue("ONCE");
+    await choose(w.find("[data-testid='new-kind']"), "ONCE");
     await w.find("[data-testid='new-run-at']").setValue("2099-03-01T09:30");
     await w.find("[data-testid='create-schedule-form']").trigger("submit");
     await flushPromises();

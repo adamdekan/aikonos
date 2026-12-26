@@ -1,3 +1,4 @@
+import { flushPromises } from "@vue/test-utils";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { useChatStore, CHAT_STORAGE_KEY } from "../store/chat.js";
@@ -357,7 +358,7 @@ describe("store/chat.js", () => {
   it("persist() toasts once per session on storage failure, then stays silent on subsequent failures", async () => {
     const { useToast } = await import("../components/ui/useToast.js");
     const { toasts } = useToast();
-    toasts.splice(0, toasts.length);
+    toasts.value = [];
 
     const store = useChatStore();
     store.currentBuffer();
@@ -367,8 +368,9 @@ describe("store/chat.js", () => {
 
     store.persist();
     store.persist();
+    await flushPromises();
 
-    const quotaToasts = toasts.filter((t) => t.msg.includes("too large for local storage"));
+    const quotaToasts = toasts.value.filter((t) => t.title.includes("too large for local storage"));
     expect(quotaToasts.length).toBe(1);
   });
 

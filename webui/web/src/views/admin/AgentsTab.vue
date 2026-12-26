@@ -1,4 +1,5 @@
 <script setup>
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, computed, inject } from "vue";
 import { deriveAgent } from "./access-derive.js";
 import { ACCESS_CTX } from "./useAccessControl.js";
@@ -128,232 +129,207 @@ async function removeAgentMcp(connId) {
 </script>
 
 <template>
-  <div class="master-detail" data-testid="pane-Agents">
-    <div class="master-pane">
-      <input
+  <div class="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]" data-testid="pane-Agents">
+    <div
+      class="flex max-h-72 flex-col gap-1 overflow-y-auto rounded-lg border border-default p-2 lg:max-h-[70vh]"
+    >
+      <UInput
         v-model="agentSearch"
-        class="search-input"
+        icon="i-lucide-search"
+        class="w-full"
         placeholder="Search agents…"
         data-testid="agent-search"
       />
-      <div v-if="loading" class="list-loading">Loading…</div>
-      <div
+      <div v-if="loading" class="px-2 py-4 text-sm text-muted">Loading…</div>
+      <UButton
         v-for="a in filteredAgents"
         :key="a.id"
-        :class="['list-item', { active: selectedAgent?.id === a.id }]"
+        color="neutral"
+        :variant="selectedAgent?.id === a.id ? 'soft' : 'ghost'"
+        :class="['w-full shrink-0 flex-col items-start gap-0', selectedAgent?.id === a.id && 'active']"
+        :aria-pressed="selectedAgent?.id === a.id"
         :data-testid="`agent-row-${a.id}`"
         @click="selectAgent(a)"
       >
-        <span class="item-name">
+        <span class="max-w-full truncate text-highlighted">
           {{ a.name ?? a.id }}
-          <span v-if="a.orphaned" class="orphan-tag" :data-testid="`agent-list-orphaned-${a.id}`">orphaned</span>
+          <span
+            v-if="a.orphaned"
+            class="ms-1 text-xs text-warning"
+            :data-testid="`agent-list-orphaned-${a.id}`"
+            >orphaned</span
+          >
         </span>
-        <span class="item-sub mono">{{ a.id }}</span>
+        <span class="max-w-full truncate text-xs font-normal text-muted font-mono break-all">{{ a.id }}</span>
+      </UButton>
+      <div v-if="!loading && filteredAgents.length === 0" class="px-2 py-4 text-sm text-muted">
+        No agents.
       </div>
-      <div v-if="!loading && filteredAgents.length === 0" class="list-empty">No agents.</div>
     </div>
-
-    <div class="detail-pane" data-testid="agent-detail-pane">
-      <div v-if="!selectedAgent" class="detail-empty">Select an agent to view details.</div>
-
+    <div class="min-w-0 rounded-lg border border-default" data-testid="agent-detail-pane">
+      <div v-if="!selectedAgent" class="p-8 text-center text-sm text-muted">
+        Select an agent to view details.
+      </div>
       <template v-else>
-        <div class="detail-section">
-          <div class="detail-title">{{ selectedAgent.name ?? selectedAgent.id }}</div>
-          <div class="detail-meta">
-            <span class="meta-item mono small" :title="selectedAgent.id">{{ selectedAgent.id }}</span>
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-base font-semibold text-highlighted">
+            {{ selectedAgent.name ?? selectedAgent.id }}
+          </div>
+          <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+            <span class="font-mono text-xs break-all" :title="selectedAgent.id">{{ selectedAgent.id }}</span>
           </div>
         </div>
-
         <!-- Owners (AG-04) -->
-        <div class="detail-section">
-          <div class="section-label">Owners</div>
-          <div class="chips-row" data-testid="agent-owners">
-            <span
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">Owners</div>
+          <div class="flex flex-wrap items-center gap-1.5" data-testid="agent-owners">
+            <UBadge
               v-for="subj in agentOwners"
               :key="subj"
-              class="chip chip-tenant"
+              color="primary"
+              variant="outline"
+              size="md"
+              class="gap-1"
               :title="subj"
               :data-testid="`agent-owner-${subj}`"
             >
               {{ subj.startsWith("user:") ? userName(subj) : subj.replace(/#member$/, "") }}
-              <button
-                class="chip-x"
+              <UButton
+                color="neutral"
+                variant="link"
+                size="xs"
+                icon="i-lucide-x"
+                class="-me-1 p-0"
+                aria-label="Remove"
                 :disabled="mutating || agentOwners.length <= 1"
                 :title="agentOwners.length <= 1 ? 'An agent needs at least one owner' : 'Remove owner'"
                 :data-testid="`agent-owner-remove-${subj}`"
                 @click="removeAgentOwner(subj)"
-              >×</button>
-            </span>
-            <span v-if="agentOwners.length === 0" class="no-items" data-testid="agent-no-owner">No owner assigned.</span>
-          </div>
-          <div class="add-row">
-            <select
-              class="dropdown"
-              :disabled="mutating"
-              @change="(e) => { if (e.target.value) { addAgentOwner(e.target.value); e.target.value = ''; } }"
-              data-testid="agent-owner-select"
+              ></UButton>
+            </UBadge>
+            <span v-if="agentOwners.length === 0" class="text-sm text-dimmed" data-testid="agent-no-owner"
+              >No owner assigned.</span
             >
-              <option value="">Add owner (user or group)…</option>
-              <option v-for="opt in agentOwnerOptions" :key="opt.ref" :value="opt.ref" :data-testid="`agent-owner-opt-${opt.ref}`">
-                {{ opt.label }}
-              </option>
-            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <SelectField
+              :disabled="mutating"
+              model-value=""
+              @update:model-value="addAgentOwner"
+              data-testid="agent-owner-select"
+              placeholder="Add owner (user or group)…"
+              searchable
+              :items="
+                agentOwnerOptions.map((opt) => ({
+                  label: opt.label,
+                  value: opt.ref,
+                  testid: `agent-owner-opt-${opt.ref}`,
+                }))
+              "
+              class="w-full sm:w-72"
+            />
           </div>
         </div>
-
         <!-- usable_by -->
-        <div class="detail-section">
-          <div class="section-label">Usable by</div>
-          <div class="chips-row">
-            <span
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">Usable by</div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UBadge
               v-for="subj in selAgentData?.usableBy ?? []"
               :key="subj"
-              class="chip"
+              variant="outline"
+              size="md"
+              class="gap-1"
               :title="subj"
             >
-              {{ subj.startsWith("user:") ? userName(subj) : subj.replace(/^group:/, "").replace(/#member$/, "") }}
-              <button
-                class="chip-x"
+              {{
+                subj.startsWith("user:")
+                  ? userName(subj)
+                  : subj.replace(/^group:/, "").replace(/#member$/, "")
+              }}
+              <UButton
+                color="neutral"
+                variant="link"
+                size="xs"
+                icon="i-lucide-x"
+                class="-me-1 p-0"
+                aria-label="Revoke"
                 :disabled="mutating"
                 @click="removeAgentUsableBy(subj)"
                 title="Revoke"
-              >×</button>
-            </span>
-            <span v-if="(selAgentData?.usableBy ?? []).length === 0" class="no-items">No subjects.</span>
-          </div>
-          <div class="add-row">
-            <select
-              class="dropdown"
-              :disabled="mutating"
-              @change="(e) => { if (e.target.value) { addAgentUsableBy(e.target.value); e.target.value = ''; } }"
-              data-testid="agent-usable-select"
+              ></UButton>
+            </UBadge>
+            <span v-if="(selAgentData?.usableBy ?? []).length === 0" class="text-sm text-dimmed"
+              >No subjects.</span
             >
-              <option value="">Add user or group…</option>
-              <option v-for="opt in agentUsableDropOptions" :key="opt.ref" :value="opt.ref" :data-testid="`agent-usable-opt-${opt.ref}`">
-                {{ opt.label }}
-              </option>
-            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <SelectField
+              :disabled="mutating"
+              model-value=""
+              @update:model-value="addAgentUsableBy"
+              data-testid="agent-usable-select"
+              placeholder="Add user or group…"
+              searchable
+              :items="
+                agentUsableDropOptions.map((opt) => ({
+                  label: opt.label,
+                  value: opt.ref,
+                  testid: `agent-usable-opt-${opt.ref}`,
+                }))
+              "
+              class="w-full sm:w-72"
+            />
           </div>
         </div>
-
         <!-- MCP connectors permitted -->
-        <div class="detail-section">
-          <div class="section-label">MCP connectors permitted</div>
-          <div class="chips-row">
-            <span
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">MCP connectors permitted</div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UBadge
               v-for="connId in selAgentData?.mcpConnectors ?? []"
               :key="connId"
-              class="chip"
+              variant="outline"
+              size="md"
+              class="gap-1"
             >
               {{ connId }}
-              <button
-                class="chip-x"
+              <UButton
+                color="neutral"
+                variant="link"
+                size="xs"
+                icon="i-lucide-x"
+                class="-me-1 p-0"
+                aria-label="Revoke"
                 :disabled="mutating"
                 @click="removeAgentMcp(connId)"
                 title="Revoke"
-              >×</button>
-            </span>
-            <span v-if="(selAgentData?.mcpConnectors ?? []).length === 0" class="no-items">No connectors.</span>
-          </div>
-          <div class="add-row">
-            <select
-              class="dropdown"
-              :disabled="mutating"
-              @change="(e) => { if (e.target.value) { addAgentMcp(e.target.value); e.target.value = ''; } }"
-              data-testid="agent-mcp-select"
+              ></UButton>
+            </UBadge>
+            <span v-if="(selAgentData?.mcpConnectors ?? []).length === 0" class="text-sm text-dimmed"
+              >No connectors.</span
             >
-              <option value="">Add MCP connector…</option>
-              <option v-for="opt in agentMcpDropOptions" :key="opt.id" :value="opt.id" :data-testid="`agent-mcp-opt-${opt.id}`">
-                {{ opt.label }}
-              </option>
-            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <SelectField
+              :disabled="mutating"
+              model-value=""
+              @update:model-value="addAgentMcp"
+              data-testid="agent-mcp-select"
+              placeholder="Add MCP connector…"
+              searchable
+              :items="
+                agentMcpDropOptions.map((opt) => ({
+                  label: opt.label,
+                  value: opt.id,
+                  testid: `agent-mcp-opt-${opt.id}`,
+                }))
+              "
+              class="w-full sm:w-72"
+            />
           </div>
         </div>
       </template>
     </div>
   </div>
 </template>
-
-<style scoped>
-/* ── master-detail ─────────────────────────────────────────────────── */
-.master-detail {
-  display: flex; gap: 16px; min-height: 420px;
-}
-.master-pane {
-  width: 240px; flex-shrink: 0;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  overflow-y: auto; display: flex; flex-direction: column;
-}
-.search-input {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 6px 9px; font-size: 13px; margin: 8px;
-  width: calc(100% - 16px);
-}
-.list-loading { padding: 12px; color: var(--text-muted); font-size: 13px; }
-.list-empty   { padding: 12px; color: var(--text-muted); font-size: 13px; font-style: italic; }
-.list-item {
-  padding: 10px 12px; cursor: pointer; border-bottom: 1px solid var(--border);
-  transition: background 0.1s;
-}
-.list-item:last-child { border-bottom: none; }
-.list-item:hover { background: var(--bg-hover); }
-.list-item.active { background: var(--bg-active); }
-.item-name { display: block; font-size: 13px; font-weight: 500; }
-.orphan-tag { font-size: 11px; font-weight: 500; color: var(--danger); margin-left: 4px; }
-.item-sub  { display: block; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
-
-.detail-pane {
-  flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 20px; overflow-y: auto;
-}
-
-@media (max-width: 720px) {
-  .master-detail { flex-direction: column; min-height: 0; }
-  .master-pane { width: 100%; max-height: 260px; }
-  .item-sub { max-width: none; }
-  .detail-pane { padding: 14px; }
-  .detail-empty { margin-top: 24px; }
-}
-.detail-empty { color: var(--text-muted); font-size: 14px; font-style: italic; margin-top: 60px; text-align: center; }
-
-.detail-title { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
-.detail-meta  { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
-.meta-item { font-size: 12px; color: var(--text-muted); }
-.meta-item.mono { font-family: var(--font-mono); font-size: 11px; }
-.meta-item.small { font-size: 11px; }
-
-.detail-section { margin-bottom: 22px; }
-.section-label  { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 8px; }
-
-/* ── chips ─────────────────────────────────────────────────────────── */
-.chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--fill-muted); color: var(--text);
-  border: 1px solid var(--border); border-radius: 12px;
-  padding: 2px 10px; font-size: 12px;
-}
-.chip-tenant { border-color: var(--accent-text); color: var(--accent-text); background: var(--fill-accent); }
-.chip-x {
-  background: none; border: none; color: inherit; cursor: pointer;
-  padding: 0 2px; font-size: 14px; line-height: 1; opacity: 0.7;
-}
-.chip-x:hover:not(:disabled) { opacity: 1; }
-.chip-x:disabled { cursor: default; opacity: 0.3; }
-
-.no-items { color: var(--text-muted); font-size: 12px; font-style: italic; }
-
-/* ── add-row ──────────────────────────────────────────────────────── */
-.add-row {
-  display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px;
-}
-.dropdown {
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 5px 9px; font-size: 13px; min-width: 180px; cursor: pointer;
-}
-
-.mono { font-family: var(--font-mono); }
-</style>

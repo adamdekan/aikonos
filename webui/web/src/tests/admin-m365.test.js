@@ -60,10 +60,9 @@ describe("M365Connection.vue", () => {
     useUserStore().setFromProfile({ email: "admin@example.com", sub: "admin@example.com" });
     vi.clearAllMocks();
     const { toasts } = useToast();
-    toasts.splice(0);
+    toasts.value = [];
   });
   afterEach(() => {
-    document.body.innerHTML = "";
     vi.restoreAllMocks();
   });
 

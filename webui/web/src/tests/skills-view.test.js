@@ -15,6 +15,9 @@ import Skills from "../views/Skills.vue";
 import ShareSkillModal from "../components/ShareSkillModal.vue";
 import * as skillsApi from "../api/skills.js";
 import { accountBlocked } from "../api/client.js";
+import { inlineTeleports } from "./ui.js";
+
+inlineTeleports();
 
 const VALID_SKILL = {
   name: "release-notes",

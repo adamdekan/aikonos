@@ -30,6 +30,9 @@ vi.mock("../api/workspace.js", () => ({
 
 import Files from "../views/Files.vue";
 import * as filesApiView from "../api/files.js";
+import { inlineTeleports } from "./ui.js";
+
+inlineTeleports();
 
 function makeRouter() {
   return createRouter({

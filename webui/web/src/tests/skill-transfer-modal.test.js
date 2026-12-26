@@ -2,6 +2,7 @@
 // mocked so no server is needed.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import { nextTick } from "vue";
 
 vi.mock("../api/skills.js", () => ({
   getSkillTransferPreview: vi.fn(),
@@ -10,6 +11,9 @@ vi.mock("../api/skills.js", () => ({
 
 import SkillTransferModal from "../components/SkillTransferModal.vue";
 import * as skillsApi from "../api/skills.js";
+import { inlineTeleports } from "./ui.js";
+
+inlineTeleports();
 
 const PREVIEW = {
   skillName:   "release-notes",
@@ -21,10 +25,12 @@ const PREVIEW = {
   conflict:    false,
 };
 
-function mountModal(props = {}) {
-  return mount(SkillTransferModal, {
+async function mountModal(props = {}) {
+  const w = mount(SkillTransferModal, {
     props: { envelopeId: "env-1", fromDisplayName: "Alice Smith", visible: true, ...props },
   });
+  await nextTick();
+  return w;
 }
 
 describe("SkillTransferModal.vue", () => {
@@ -36,7 +42,7 @@ describe("SkillTransferModal.vue", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("fetches the preview on open and renders sender + body + manifest", async () => {
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     expect(skillsApi.getSkillTransferPreview).toHaveBeenCalledWith("env-1");
@@ -58,7 +64,7 @@ describe("SkillTransferModal.vue", () => {
       ...PREVIEW,
       body: '<img src="x" onerror="window.__pwned = true">',
     });
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     const bodyEl = w.find("[data-testid='transfer-body']");
@@ -72,7 +78,7 @@ describe("SkillTransferModal.vue", () => {
 
   it("renders flags as a loud warning when present", async () => {
     skillsApi.getSkillTransferPreview.mockResolvedValue({ ...PREVIEW, flags: ["prompt_injection_pattern"] });
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     const warning = w.find("[data-testid='transfer-flags-warning']");
@@ -81,7 +87,7 @@ describe("SkillTransferModal.vue", () => {
   });
 
   it("renders no flags warning when flags is empty", async () => {
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     expect(w.find("[data-testid='transfer-flags-warning']").exists()).toBe(false);
@@ -89,7 +95,7 @@ describe("SkillTransferModal.vue", () => {
 
   it("accept rename (no conflict) posts {mode: rename} with no name_override", async () => {
     skillsApi.acceptSkillTransfer.mockResolvedValue({ installedName: "release-notes" });
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='transfer-confirm-btn']").trigger("click");
@@ -102,7 +108,7 @@ describe("SkillTransferModal.vue", () => {
   it("accept rename on a conflict prefills a free name and posts it as name_override", async () => {
     skillsApi.getSkillTransferPreview.mockResolvedValue({ ...PREVIEW, conflict: true });
     skillsApi.acceptSkillTransfer.mockResolvedValue({ installedName: "release-notes-2" });
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     const nameInput = w.find("[data-testid='transfer-name-input']");
@@ -122,12 +128,13 @@ describe("SkillTransferModal.vue", () => {
   it("replace is offered only on a conflict, labeled destructively, and posts {mode: replace}", async () => {
     skillsApi.getSkillTransferPreview.mockResolvedValue({ ...PREVIEW, conflict: true });
     skillsApi.acceptSkillTransfer.mockResolvedValue({ installedName: "release-notes" });
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     expect(w.find("[data-testid='transfer-mode-replace']").exists()).toBe(true);
 
-    await w.find("[data-testid='transfer-mode-replace']").setValue(true);
+    await w.find("[data-testid='transfer-mode-replace']").trigger("click");
+    await nextTick();
     const hint = w.find("[data-testid='transfer-replace-hint']");
     expect(hint.text()).toContain("deletes your existing");
     expect(hint.text()).toContain("release-notes");
@@ -140,7 +147,7 @@ describe("SkillTransferModal.vue", () => {
   });
 
   it("replace is not offered when there is no conflict", async () => {
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     expect(w.find("[data-testid='transfer-mode-replace']").exists()).toBe(false);
@@ -148,7 +155,7 @@ describe("SkillTransferModal.vue", () => {
 
   it("a failed accept surfaces inline and does not close the modal", async () => {
     skillsApi.acceptSkillTransfer.mockRejectedValue(new Error("envelope expired"));
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='transfer-confirm-btn']").trigger("click");
@@ -159,7 +166,7 @@ describe("SkillTransferModal.vue", () => {
   });
 
   it("Cancel emits close without calling accept", async () => {
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='transfer-cancel-btn']").trigger("click");
@@ -169,7 +176,7 @@ describe("SkillTransferModal.vue", () => {
   });
 
   it("re-fetches the preview every time the modal opens", async () => {
-    const w = mountModal({ visible: false });
+    const w = await mountModal({ visible: false });
     await flushPromises();
     expect(skillsApi.getSkillTransferPreview).not.toHaveBeenCalled();
 
@@ -180,7 +187,7 @@ describe("SkillTransferModal.vue", () => {
 
   it("a preview load failure shows an error banner with retry", async () => {
     skillsApi.getSkillTransferPreview.mockRejectedValue(new Error("envelope not found"));
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     expect(w.find("[data-testid='error-banner']").text()).toContain("envelope not found");
@@ -194,7 +201,7 @@ describe("SkillTransferModal.vue", () => {
     });
     skillsApi.acceptSkillTransfer.mockReturnValue(acceptPromise);
 
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     const acceptBtn = w.find("[data-testid='transfer-confirm-btn']");

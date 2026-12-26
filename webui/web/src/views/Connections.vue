@@ -1,6 +1,7 @@
 <script setup>
+import PageShell from "../components/ui/PageShell.vue";
 import { ref, computed, onMounted } from "vue";
-import Icon from "../components/Icon.vue";
+import ErrorBanner from "../components/ui/ErrorBanner.vue";
 import { listConnectors, listConnectorProviders, beginConnectorAuth, revokeConnector } from "../api/connectors.js";
 
 const connectors = ref([]);
@@ -34,12 +35,12 @@ function mcpId(p) {
   return p.key.slice("mcp:".length);
 }
 
-function statusClass(status) {
+function statusColor(status) {
   // Broker writes 'connected' (healthy) and 'reconnect_needed' (F13); older
   // 'active' kept for back-compat.
-  if (status === "connected" || status === "active") return "status-ok";
-  if (status === "reconnect_needed") return "status-warn";
-  return "status-muted";
+  if (status === "connected" || status === "active") return "success";
+  if (status === "reconnect_needed") return "warning";
+  return "neutral";
 }
 
 async function load() {
@@ -77,262 +78,97 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="view">
-    <header class="view-header">
-      <Icon name="connections" :size="20" />
-      <h2 class="view-title">Connections</h2>
-    </header>
-
-    <div v-if="error" class="error-banner" data-testid="error-banner">
-      <Icon name="close" :size="14" />
-      {{ error }}
-    </div>
-
-    <section class="section">
-      <h3 class="section-title">Connected accounts</h3>
-      <div v-if="accounts.length === 0 && !error" class="empty">No connected accounts.</div>
-      <ul class="connector-list">
+  <PageShell title="Connections" icon="i-lucide-link">
+    <ErrorBanner v-if="error" :message="error" />
+    <section class="flex flex-col gap-3">
+      <h3 class="text-sm font-semibold text-highlighted">Connected accounts</h3>
+      <UEmpty
+        v-if="accounts.length === 0 && !error"
+        icon="i-lucide-link"
+        description="No connected accounts."
+      />
+      <ul class="flex flex-col gap-2">
         <li
           v-for="c in accounts"
           :key="c.connectorId"
-          class="connector-row"
+          class="flex flex-wrap items-center gap-3 px-4 py-3 rounded-lg border border-default bg-(--bg-elevated)"
           data-testid="connector-row"
         >
-          <Icon name="drive" :size="16" />
-          <span class="connector-label">{{ providerLabel(c) }}</span>
-          <span class="connector-status" :class="statusClass(c.status)">
+          <UIcon name="i-lucide-hard-drive" class="size-4 text-muted" />
+          <span class="min-w-0 flex-1 text-sm font-medium">{{ providerLabel(c) }}</span>
+          <UBadge :color="statusColor(c.status)">
             {{ c.status }}
-          </span>
-          <span v-if="c.managed" class="managed-badge" data-testid="managed-badge">
-            Managed by your organization
-          </span>
-          <button
+          </UBadge>
+          <UBadge v-if="c.managed" data-testid="managed-badge">Managed by your organization</UBadge>
+          <UButton
+            color="error"
+            variant="soft"
+            size="sm"
+            icon="i-lucide-trash-2"
             v-else
-            class="btn-danger btn-sm"
             :data-testid="`revoke-${c.connectorId}`"
             @click="revoke(c.connectorId)"
           >
-            <Icon name="trash" :size="14" />
             Revoke
-          </button>
+          </UButton>
         </li>
       </ul>
     </section>
-
-    <section v-if="mcpServers.length > 0" class="section" data-testid="mcp-servers">
-      <h3 class="section-title">MCP servers</h3>
-      <p class="hint">Agents call these servers as you. Connect your own account on each one you use.</p>
-      <ul class="connector-list">
+    <section v-if="mcpServers.length > 0" class="flex flex-col gap-3" data-testid="mcp-servers">
+      <h3 class="text-sm font-semibold text-highlighted">MCP servers</h3>
+      <p class="text-xs text-muted">
+        Agents call these servers as you. Connect your own account on each one you use.
+      </p>
+      <ul class="flex flex-col gap-2">
         <li
           v-for="p in mcpServers"
           :key="p.key"
-          class="connector-row"
+          class="flex flex-wrap items-center gap-3 px-4 py-3 rounded-lg border border-default bg-(--bg-elevated)"
           :data-testid="`mcp-row-${mcpId(p)}`"
         >
-          <Icon name="server" :size="16" />
-          <span class="connector-label">{{ p.displayName }}</span>
-          <span
-            class="connector-status"
-            :class="statusClass(mcpConnector(p)?.status)"
-            :data-testid="`mcp-status-${mcpId(p)}`"
-          >
+          <UIcon name="i-lucide-server" class="size-4 text-muted" />
+          <span class="min-w-0 flex-1 text-sm font-medium">{{ p.displayName }}</span>
+          <UBadge :color="statusColor(mcpConnector(p)?.status)" :data-testid="`mcp-status-${mcpId(p)}`">
             {{ mcpConnector(p)?.status ?? "not connected" }}
-          </span>
-          <button
+          </UBadge>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
             v-if="mcpConnector(p)?.status !== 'connected'"
-            class="btn-secondary btn-sm"
             :data-testid="`mcp-connect-${mcpId(p)}`"
             @click="connect(p.key)"
           >
             {{ mcpConnector(p) ? "Reconnect" : "Connect" }}
-          </button>
-          <button
+          </UButton>
+          <UButton
+            color="error"
+            variant="soft"
+            size="sm"
             v-if="mcpConnector(p)"
-            class="btn-danger btn-sm"
             :data-testid="`mcp-disconnect-${mcpId(p)}`"
             @click="revoke(p.connectorId)"
           >
             Disconnect
-          </button>
+          </UButton>
         </li>
       </ul>
     </section>
-
-    <section v-if="driveProviders.length > 0" class="section">
-      <h3 class="section-title">Add connection</h3>
-      <div class="provider-list">
-        <button
+    <section v-if="driveProviders.length > 0" class="flex flex-col gap-3">
+      <h3 class="text-sm font-semibold text-highlighted">Add connection</h3>
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-hard-drive"
           v-for="p in driveProviders"
           :key="p.key"
-          class="btn-secondary"
           :data-testid="`connect-${p.key}`"
           @click="connect(p.key)"
         >
-          <Icon name="drive" :size="16" />
           Connect {{ p.displayName }}
-        </button>
+        </UButton>
       </div>
     </section>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view {
-  padding: 2rem;
-  max-width: 720px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-}
-
-.view-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--text);
-}
-
-.view-title {
-  font-family: var(--font-sans);
-  font-size: 1.25rem;
-  font-weight: 500;
-  margin: 0;
-}
-
-.error-banner {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem;
-  background: var(--fill-danger);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius-sm);
-  color: var(--danger);
-  font-size: 0.875rem;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.section-title {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin: 0;
-}
-
-.hint {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-}
-
-.empty {
-  color: var(--text-faint);
-  font-size: 0.875rem;
-}
-
-.connector-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.connector-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.connector-label {
-  flex: 1;
-  font-size: 0.9375rem;
-  color: var(--text);
-}
-
-.connector-status {
-  font-size: 0.75rem;
-}
-
-.status-ok {
-  color: var(--ok);
-}
-
-.status-warn {
-  color: var(--danger);
-}
-
-.status-muted {
-  color: var(--text-muted);
-}
-
-.managed-badge {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0.25rem 0.625rem;
-}
-
-.provider-list {
-  display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
-.btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.5rem 1rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.btn-secondary:hover {
-  background: var(--bg-hover);
-}
-
-.btn-danger {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  background: var(--fill-danger);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius-sm);
-  color: var(--danger);
-  font-family: var(--font-sans);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.btn-danger:hover {
-  background: var(--danger);
-  color: var(--text-on-status);
-}
-
-.btn-sm {
-  padding: 0.25rem 0.625rem;
-  font-size: 0.8125rem;
-}
-</style>

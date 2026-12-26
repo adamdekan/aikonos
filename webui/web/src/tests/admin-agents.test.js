@@ -44,6 +44,7 @@ vi.mock("../api/admin.js", () => ({
 import Agents from "../views/admin/Agents.vue";
 import * as adminApi from "../api/admin.js";
 import * as agentsApi from "../api/agents.js";
+import { choose, selectGroups, selectOptions, selectValue } from "./ui.js";
 
 const SAMPLE_AGENT = {
   id: "a1",
@@ -96,7 +97,7 @@ describe("Agents.vue", () => {
     await flushPromises();
     expect(w.findAll("[data-testid='agent-row']").length).toBe(1);
     expect(w.text()).toContain("my-agent");
-    expect(w.find(".dt-table").exists()).toBe(true);
+    expect(w.find("table").exists()).toBe(true);
   });
 
   // AG-14: the inventory export downloads the gateway's file as is.
@@ -281,10 +282,8 @@ describe("Agents.vue", () => {
 
     document.querySelector("[data-testid='agent-name']").value = "my-agent";
     document.querySelector("[data-testid='agent-name']").dispatchEvent(new Event("input"));
-    document.querySelector("[data-testid='agent-model']").value = "openai::gpt-4o";
-    document.querySelector("[data-testid='agent-model']").dispatchEvent(new Event("change"));
-    document.querySelector("[data-testid='agent-approval']").value = "auto";
-    document.querySelector("[data-testid='agent-approval']").dispatchEvent(new Event("change"));
+    await choose("agent-model", "openai::gpt-4o");
+    await choose("agent-approval", "auto");
     await flushPromises();
 
     document.querySelector("[data-testid='agent-save-btn']").click();
@@ -537,11 +536,10 @@ describe("Agents.vue", () => {
     const w = await openEditModal();
 
     expect(document.querySelector("[data-testid='agent-preferred-provider']")).toBeNull();
-    const groups = [...document.querySelectorAll("[data-testid='agent-model'] optgroup")];
-    expect(groups.map(g => g.label)).toEqual(["OpenAI", "Azure"]);
+    expect(selectGroups("agent-model")).toEqual(["OpenAI", "Azure"]);
     // Each option carries its provider, so the same model id on two providers
     // stays distinguishable.
-    const values = [...document.querySelectorAll("[data-testid='agent-model'] option")].map(o => o.value);
+    const values = selectOptions("agent-model").map(o => o.value);
     expect(values).toEqual(["", "openai::gpt-4o", "azure::gpt-5.6-terra"]);
     w.unmount();
   });
@@ -551,9 +549,7 @@ describe("Agents.vue", () => {
     adminApi.updateAgent.mockResolvedValue({ agent: SAMPLE_AGENT });
     const w = await openEditModal();
 
-    const select = document.querySelector("[data-testid='agent-model']");
-    select.value = "azure::gpt-5.6-terra";
-    select.dispatchEvent(new Event("change"));
+    await choose("agent-model", "azure::gpt-5.6-terra");
     await flushPromises();
 
     document.querySelector("[data-testid='agent-save-btn']").click();
@@ -574,7 +570,7 @@ describe("Agents.vue", () => {
     adminApi.updateAgent.mockResolvedValue({ agent: SAMPLE_AGENT });
     const w = await openEditModal();
 
-    expect(document.querySelector("[data-testid='agent-model']").value).toBe("azure::gpt-5.6-terra");
+    expect(selectValue("agent-model")).toBe("azure::gpt-5.6-terra");
 
     document.querySelector("[data-testid='agent-save-btn']").click();
     await flushPromises();
@@ -597,7 +593,7 @@ describe("Agents.vue", () => {
     });
     const w = await openEditModal();
 
-    expect(document.querySelector("[data-testid='agent-model']").value).toBe("openai::gpt-4o");
+    expect(selectValue("agent-model")).toBe("openai::gpt-4o");
     w.unmount();
   });
 
@@ -608,7 +604,7 @@ describe("Agents.vue", () => {
     adminApi.updateAgent.mockResolvedValue({ agent: SAMPLE_AGENT });
     const w = await openEditModal();
 
-    expect(document.querySelector("[data-testid='agent-model']").value).toBe("openai::retired-model");
+    expect(selectValue("agent-model")).toBe("openai::retired-model");
     expect(document.querySelector("[data-testid='agent-model-warning']").textContent)
       .toContain("No enabled provider offers retired-model");
 
@@ -626,9 +622,7 @@ describe("Agents.vue", () => {
     adminApi.updateAgent.mockResolvedValue({ agent: SAMPLE_AGENT });
     const w = await openEditModal();
 
-    const select = document.querySelector("[data-testid='agent-model']");
-    select.value = "";
-    select.dispatchEvent(new Event("change"));
+    await choose("agent-model", "");
     await flushPromises();
 
     document.querySelector("[data-testid='agent-save-btn']").click();

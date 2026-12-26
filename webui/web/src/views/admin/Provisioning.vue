@@ -1,9 +1,8 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import { listProvisioningRules, addProvisioningRule, deleteProvisioningRule } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import FormField from "../../components/ui/FormField.vue";
 import { useToast } from "../../components/ui/useToast.js";
 import ScimSettings from "./ScimSettings.vue";
@@ -111,57 +110,78 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="admin" class="view-icon" />
-      <h1>Provisioning</h1>
-    </div>
-
+  <PageShell title="Provisioning" icon="i-lucide-shield-user">
     <ScimSettings @mode="mode = $event" />
-
-    <h2 class="rules-title">Email rules</h2>
-    <div v-if="mode === 'scim'" class="banner-info" data-testid="rules-off-notice">
-      Provisioning mode is <code>scim</code>: email rules grant nothing and new rules are refused.
-      Group membership comes from the identity provider.
-    </div>
+    <h2 class="text-base font-semibold">Email rules</h2>
+    <UAlert
+      color="info"
+      variant="subtle"
+      icon="i-lucide-info"
+      v-if="mode === 'scim'"
+      data-testid="rules-off-notice"
+    >
+      <template #description>
+        Provisioning mode is <code>scim</code>: email rules grant nothing and new rules are refused. Group
+        membership comes from the identity provider.
+      </template>
+    </UAlert>
     <!-- semantic banner explaining rule behaviour -->
-    <div v-else class="banner-info">
-      Wildcard rules (<code>*@domain</code>) apply once at a user's first login. Exact-email rules
-      also apply immediately to users who have already signed in. Deleting a rule does
-      <strong>not</strong> revoke granted roles — use the Roles tab.
-    </div>
-
+    <UAlert color="info" variant="subtle" icon="i-lucide-info" v-else>
+      <template #description>
+        Wildcard rules (<code>*@domain</code>) apply once at a user's first login. Exact-email rules also
+        apply immediately to users who have already signed in. Deleting a rule does
+        <strong>not</strong> revoke granted roles — use the Roles tab.
+      </template>
+    </UAlert>
     <!-- not-an-admin empty-state -->
-    <EmptyState
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="admin"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-      <div v-if="addNotice" data-testid="add-notice" class="banner-ok">{{ addNotice }}</div>
-
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
+      <UAlert
+        color="success"
+        variant="subtle"
+        icon="i-lucide-circle-check"
+        v-if="addNotice"
+        data-testid="add-notice"
+      >
+        <template #description>{{ addNotice }}</template>
+      </UAlert>
       <!-- Add rule form -->
-      <div class="form">
-        <input
+      <div class="flex flex-wrap items-center gap-2">
+        <UInput
           v-model="matcher"
           placeholder="alice@example.com or *@example.com"
-          class="matcher-input"
+          class="w-full sm:w-64"
           data-testid="rule-matcher"
         />
-        <input
+        <UInput
           v-model="groupsRaw"
           placeholder="group1, group2"
-          class="groups-input"
+          class="w-full sm:w-64"
           data-testid="rule-groups"
         />
-        <button class="btn-primary" data-testid="add-rule-btn" :disabled="mode === 'scim'" @click="submit">
-          <Icon name="plus" /> Add rule
-        </button>
+        <UButton
+          icon="i-lucide-plus"
+          data-testid="add-rule-btn"
+          :disabled="mode === 'scim'"
+          @click="submit"
+        >
+          Add rule
+        </UButton>
       </div>
-
       <DataTable
         :columns="TABLE_COLS"
         :rows="rules"
@@ -169,97 +189,34 @@ const TABLE_COLS = [
         empty-text="No provisioning rules. Add a wildcard rule (*@yourdomain.com) to auto-grant groups on first login."
         :row-attrs="{ 'data-testid': 'rule-row' }"
       >
-        <template #row="{ row }">
-          <td class="mono">{{ row.matcher }}</td>
-          <td>
-            <span
-              v-for="g in formatGroups(row.groups)"
-              :key="g"
-              class="group-chip"
-            >{{ g }}</span>
-            <span v-if="!row.groups || row.groups.length === 0" class="muted">—</span>
-          </td>
-          <td class="muted">{{ row.createdBy || "—" }}</td>
-          <td class="muted">{{ formatDate(row.createdAt) }}</td>
-          <td class="right">
-            <button
+        <template #matcher="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.matcher }}</div>
+        </template>
+        <template #groups="{ row }">
+          <UBadge v-for="g in formatGroups(row.groups)" :key="g">{{ g }}</UBadge>
+          <span v-if="!row.groups || row.groups.length === 0" class="text-muted">—</span>
+        </template>
+        <template #createdBy="{ row }">
+          <div class="text-muted">{{ row.createdBy || "—" }}</div>
+        </template>
+        <template #createdAt="{ row }">
+          <div class="text-muted">{{ formatDate(row.createdAt) }}</div>
+        </template>
+        <template #_actions="{ row }">
+          <div class="flex justify-end">
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               :data-testid="`delete-${row.id}`"
-              class="btn-danger-sm"
               @click="remove(row)"
             >
-              <Icon name="trash" /> Delete
-            </button>
-          </td>
+              Delete
+            </UButton>
+          </div>
         </template>
       </DataTable>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 900px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.banner-info {
-  background: var(--fill-muted); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--text-muted); font-size: 13px; margin-bottom: 16px;
-  line-height: 1.5;
-}
-.banner-info code { font-family: var(--font-mono); }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.banner-ok {
-  background: var(--fill-muted); border: 1px solid var(--ok);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--ok); font-size: 13px; margin-bottom: 16px;
-}
-
-.muted { color: var(--text-muted); font-size: 13px; }
-.rules-title { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
-
-.form {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin-bottom: 16px; align-items: center;
-}
-.form input {
-  background: var(--bg-elevated); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-.form .matcher-input { width: 240px; }
-.form .groups-input  { width: 220px; }
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.right { text-align: right; }
-
-.group-chip {
-  display: inline-block;
-  background: var(--fill-muted); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: 12px; margin: 1px 3px 1px 0;
-}
-</style>

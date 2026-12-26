@@ -9,6 +9,7 @@ vi.mock("../api/client.js", () => ({
 import ScimSettings from "../views/admin/ScimSettings.vue";
 import Provisioning from "../views/admin/Provisioning.vue";
 import * as client from "../api/client.js";
+import { choose, selectValue } from "./ui.js";
 
 const TOKEN = { id: "t1", prefix: "scim_abc", createdBy: "admin", createdAt: "2026-10-01T00:00:00Z", lastUsedAt: null, expiresAt: "2027-10-01T00:00:00Z" };
 
@@ -27,7 +28,7 @@ describe("ScimSettings.vue", () => {
     mockGet({ mode: "scim", baseUrl: "https://gw.example.com:8090/scim/v2", tokens: [TOKEN] });
     const w = mount(ScimSettings);
     await flushPromises();
-    expect(w.find("[data-testid='scim-mode-select']").element.value).toBe("scim");
+    expect(selectValue(w.find("[data-testid='scim-mode-select']"))).toBe("scim");
     expect(w.find("[data-testid='scim-base-url']").element.value).toBe("https://gw.example.com:8090/scim/v2");
     const rows = w.findAll("[data-testid='scim-token-row']");
     expect(rows.length).toBe(1);
@@ -70,7 +71,7 @@ describe("ScimSettings.vue", () => {
     client.put.mockResolvedValue({});
     const w = mount(ScimSettings);
     await flushPromises();
-    await w.find("[data-testid='scim-mode-select']").setValue("scim");
+    await choose(w.find("[data-testid='scim-mode-select']"), "scim");
     await flushPromises();
     expect(client.put).toHaveBeenCalledWith("/admin/config", { body: { key: "provisioning.mode", value: "scim" } });
     expect(w.emitted("mode").at(-1)).toEqual(["scim"]);

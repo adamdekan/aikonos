@@ -2,9 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
-import { readFileSync } from "fs";
-import { fileURLToPath } from "url";
-import { dirname, resolve } from "path";
 import { useUserStore } from "../store/user.js";
 import { usePromptStore } from "../store/prompt.js";
 import Home from "../views/Home.vue";
@@ -17,9 +14,6 @@ vi.mock("vue-stream-markdown", () => ({
   },
 }));
 vi.mock("vue-stream-markdown/index.css", () => ({}));
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const homeVueSrc = readFileSync(resolve(__dirname, "../views/Home.vue"), "utf8");
 
 function makeRouter() {
   return createRouter({
@@ -47,16 +41,7 @@ describe("Home.vue", () => {
     expect(w.text()).toContain("Alice");
     // The greeting element must use the serif font class/style
     const heading = w.find(".home-greeting");
-    expect(heading.exists()).toBe(true);
-  });
-
-  it("home-greeting style references var(--font-serif) in source", () => {
-    // jsdom cannot read scoped CSS computed styles, so we assert at the source level.
-    expect(homeVueSrc).toContain("var(--font-serif)");
-    // Ensure it is within the .home-greeting rule block.
-    const greetingRuleMatch = homeVueSrc.match(/\.home-greeting\s*\{([^}]*)\}/s);
-    expect(greetingRuleMatch).not.toBeNull();
-    expect(greetingRuleMatch[1]).toContain("var(--font-serif)");
+    expect(heading.classes()).toContain("font-(family-name:--font-serif)");
   });
 
   it("renders all five quick-action chips", () => {

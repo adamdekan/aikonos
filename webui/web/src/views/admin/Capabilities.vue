@@ -1,9 +1,7 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import { getOrgSettings, updateOrgSettings } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
-import ToggleSwitch from "../../components/ui/ToggleSwitch.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -86,46 +84,45 @@ async function setAllowed(classId, allowed) {
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="shield" class="view-icon" />
-      <h1>Capabilities</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Capabilities" icon="i-lucide-shield">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="settings"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <p class="lede">
-        Org-wide master switches over broad classes of tool behavior, keyed on each tool's
-        authoritative <strong>effect class</strong>. Turning a capability off denies every tool
-        in that class at the broker's invocation boundary — above and before per-user grants,
-        agent skills, and approvals. This is a kill-switch, not a grant: it can only remove
-        access, never add it.
+      <p class="max-w-prose text-sm text-muted">
+        Org-wide master switches over broad classes of tool behavior, keyed on each tool's authoritative
+        <strong>effect class</strong>. Turning a capability off denies every tool in that class at the
+        broker's invocation boundary — above and before per-user grants, agent skills, and approvals. This is
+        a kill-switch, not a grant: it can only remove access, never add it.
       </p>
-
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
-      <div class="caps">
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
+      <div class="flex flex-col gap-2">
         <div
           v-for="c in CAPABILITIES"
           :key="c.id"
-          class="cap-row"
+          class="flex items-start justify-between gap-6 p-4 rounded-lg border border-default bg-(--bg-elevated)"
           :data-testid="`cap-${c.id}`"
         >
-          <div class="cap-text">
-            <div class="cap-title">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-highlighted">
               {{ c.label }}
-              <code class="cls">{{ c.id }}</code>
-              <span v-if="disabled.has(c.id)" class="badge-off">Disabled</span>
+              <code class="text-xs font-normal text-muted">{{ c.id }}</code>
+              <UBadge v-if="disabled.has(c.id)" color="error">Disabled</UBadge>
             </div>
-            <p class="cap-desc">{{ c.desc }}</p>
+            <p class="mt-1 max-w-prose text-sm text-muted">{{ c.desc }}</p>
           </div>
-          <ToggleSwitch
+          <USwitch
             :model-value="!disabled.has(c.id)"
             :disabled="saving || loading"
             :aria-label="`Allow ${c.label}`"
@@ -134,43 +131,9 @@ async function setAllowed(classId, allowed) {
           />
         </div>
       </div>
-
-      <p v-if="updatedBy" class="setting-meta">
-        Last changed by <span class="mono">{{ updatedBy }}</span>
+      <p v-if="updatedBy" class="text-xs text-dimmed">
+        Last changed by <span class="font-mono text-xs break-all">{{ updatedBy }}</span>
       </p>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 800px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.lede { color: var(--text-muted); font-size: 13px; line-height: 1.6; margin: 0 0 20px; max-width: 68ch; }
-.lede strong { color: var(--text); }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.caps { display: flex; flex-direction: column; gap: 10px; }
-.cap-row {
-  display: flex; align-items: flex-start; gap: 20px;
-  padding: 16px 20px; background: var(--bg-elevated);
-  border: 1px solid var(--border); border-radius: var(--radius);
-}
-.cap-text { flex: 1; }
-.cap-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cls { font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); font-weight: 400; }
-.badge-off {
-  font-size: 11px; font-weight: 500; color: var(--danger);
-  background: var(--fill-danger); border-radius: 4px; padding: 1px 7px;
-}
-.cap-desc { color: var(--text-muted); font-size: 13px; line-height: 1.6; margin: 6px 0 0; max-width: 60ch; }
-.setting-meta { color: var(--text-faint); font-size: 12px; margin: 16px 0 0; }
-.mono { font-family: var(--font-mono); }
-</style>

@@ -1,10 +1,9 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import { get, put } from "../../api/client.js";
 import { listAgents, listMcpConnections } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
-import Spinner from "../../components/ui/Spinner.vue";
+import DataTable from "../../components/ui/DataTable.vue";
 import { fmtTimeHistory, normalizeEvent } from "../../components/audit/audit-format.js";
 
 // Identity enforcement switches (audit | enforce) and the AG-02 would-deny
@@ -22,6 +21,13 @@ const MODES = [
     label: "On-behalf-of checks",
     help: "Enforce: deny capability tokens, grants, api keys and schedules whose subject or actor is missing or does not match the task.",
   },
+];
+const FEED_COLS = [
+  { key: "time", label: "Time" },
+  { key: "user", label: "User" },
+  { key: "agent", label: "Agent" },
+  { key: "target", label: "Connector / tool" },
+  { key: "stage", label: "Stage" },
 ];
 const WOULD_DENY_EVENT = "aikonos.broker.user_bound.would_deny";
 
@@ -90,85 +96,78 @@ function userOf(ev) { return (ctx(ev).user || "").replace(/^user:/, ""); }
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="shield" class="view-icon" />
-      <h1>Identity enforcement</h1>
+  <PageShell title="Identity enforcement" icon="i-lucide-shield">
+    <UEmpty
+      v-if="forbidden"
+      data-testid="forbidden"
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
+    />
+    <div v-else-if="loading" class="flex justify-center py-8">
+      <UIcon
+        name="i-lucide-loader-circle"
+        class="size-5 animate-spin text-muted"
+        aria-label="Loading"
+      />
     </div>
-
-    <EmptyState v-if="forbidden" data-testid="forbidden" icon="admin" message="You are not a tenant admin." />
-    <div v-else-if="loading" class="loading-row"><Spinner size="md" /></div>
-
     <template v-else>
-      <div class="modes">
-        <label v-for="m in MODES" :key="m.key" class="mode-row">
-          <input
-            type="checkbox"
-            :data-testid="`${m.testid}-toggle`"
-            :checked="enforce[m.key]"
+      <div class="divide-y divide-default rounded-lg border border-default bg-(--bg-elevated)">
+        <div v-for="m in MODES" :key="m.key" class="flex items-start justify-between gap-6 p-4">
+          <div class="flex min-w-0 flex-col gap-0.5 text-sm">
+            <span class="font-medium text-highlighted">{{ m.label }}</span>
+            <span class="font-mono text-xs break-all text-muted"
+              >{{ m.key }} = {{ enforce[m.key] ? "enforce" : "audit" }}</span
+            >
+            <span class="max-w-prose text-muted">{{ m.help }}</span>
+            <span v-if="errors[m.key]" :data-testid="`${m.testid}-error`" class="text-error">{{
+              errors[m.key]
+            }}</span>
+          </div>
+          <USwitch
+            :model-value="!!enforce[m.key]"
             :disabled="saving[m.key]"
-            @change="toggle(m.key, $event.target.checked)"
+            :aria-label="m.label"
+            :data-testid="`${m.testid}-toggle`"
+            @update:model-value="toggle(m.key, $event)"
           />
-          <span class="mode-text">
-            <span class="mode-label">{{ m.label }}</span>
-            <span class="mono muted">{{ m.key }} = {{ enforce[m.key] ? "enforce" : "audit" }}</span>
-            <span class="muted">{{ m.help }}</span>
-            <span v-if="errors[m.key]" :data-testid="`${m.testid}-error`" class="row-error">{{ errors[m.key] }}</span>
-          </span>
-        </label>
+        </div>
       </div>
-
-      <div class="feed-header">
-        <h2>Would-deny events</h2>
-        <button class="btn-ghost" data-testid="would-deny-refresh" @click="loadEvents">Refresh</button>
+      <div class="mt-2 flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-highlighted">Would-deny events</h3>
+        <UButton color="neutral" variant="ghost" data-testid="would-deny-refresh" @click="loadEvents">
+          Refresh
+        </UButton>
       </div>
-      <p class="muted">
-        Calls the user bound would refuse once enforced. Grant the user the skill or the connector
-        (MCP connections → Access), or mark the agent as a service agent, then enforce.
+      <p class="max-w-prose text-sm text-muted">
+        Calls the user bound would refuse once enforced. Grant the user the skill or the connector (MCP
+        connections → Access), or mark the agent as a service agent, then enforce.
       </p>
-      <p v-if="eventsErr" class="row-error">{{ eventsErr }}</p>
-      <p v-else-if="!events.length" data-testid="would-deny-empty" class="muted">No would-deny events.</p>
-      <table v-else class="feed">
-        <thead>
-          <tr><th>Time</th><th>User</th><th>Agent</th><th>Connector / tool</th><th>Stage</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="(ev, i) in events" :key="ev.event_id || i" data-testid="would-deny-row">
-            <td data-testid="would-deny-time">{{ fmtTimeHistory(ev) }}</td>
-            <td class="mono">{{ userOf(ev) }}</td>
-            <td :title="ctx(ev).agent" data-testid="would-deny-agent">{{ nameOf(ctx(ev).agent) }}</td>
-            <td :title="ctx(ev).connector || ctx(ev).tool_id" data-testid="would-deny-target">{{ nameOf(ctx(ev).connector) || ctx(ev).tool_id }}</td>
-            <td>{{ ctx(ev).stage }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <p v-if="eventsErr" class="text-sm text-error">{{ eventsErr }}</p>
+      <p v-else-if="!events.length" data-testid="would-deny-empty" class="text-muted">
+        No would-deny events.
+      </p>
+      <DataTable
+        v-else
+        :columns="FEED_COLS"
+        :rows="events"
+        :row-attrs="{ 'data-testid': 'would-deny-row' }"
+      >
+        <template #time="{ row }">
+          <span class="whitespace-nowrap" data-testid="would-deny-time">{{ fmtTimeHistory(row) }}</span>
+        </template>
+        <template #user="{ row }">
+          <span class="font-mono text-xs wrap-break-word">{{ userOf(row) }}</span>
+        </template>
+        <template #agent="{ row }">
+          <span :title="ctx(row).agent" data-testid="would-deny-agent">{{ nameOf(ctx(row).agent) }}</span>
+        </template>
+        <template #target="{ row }">
+          <span :title="ctx(row).connector || ctx(row).tool_id" data-testid="would-deny-target">{{
+            nameOf(ctx(row).connector) || ctx(row).tool_id
+          }}</span>
+        </template>
+        <template #stage="{ row }">{{ ctx(row).stage }}</template>
+      </DataTable>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 900px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-.modes { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
-.mode-row {
-  display: flex; gap: 12px; align-items: flex-start;
-  background: var(--bg-elevated); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 14px 18px; cursor: pointer;
-}
-.mode-text { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-.mode-label { font-weight: 500; font-size: 14px; }
-.feed-header { display: flex; align-items: center; justify-content: space-between; }
-.feed-header h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.feed { width: 100%; border-collapse: collapse; font-size: 13px; }
-.feed th, .feed td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-.btn-ghost {
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 5px 12px; font-size: 13px; cursor: pointer;
-}
-.row-error { margin: 0; font-size: 12px; color: var(--danger); }
-.mono  { font-family: var(--font-mono); word-break: break-all; }
-.muted { color: var(--text-muted); font-size: 13px; }
-.loading-row { display: flex; padding: 32px 0; }
-</style>

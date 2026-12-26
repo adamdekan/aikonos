@@ -1,6 +1,5 @@
 <script setup>
 import { ref } from "vue";
-import Icon from "../Icon.vue";
 import { tsMillis, decision } from "./audit-format.js";
 
 const props = defineProps({
@@ -40,126 +39,40 @@ function fieldEntries(ev) {
 </script>
 
 <template>
-  <div class="event-detail">
-    <div class="detail-header">
-      <span class="detail-title">Event detail</span>
-      <button class="copy-btn" @click="copyJson" :title="'Copy event JSON'">
-        <Icon name="download" :size="13" />
-        <span>{{ copied === '__json__' ? 'copied' : 'Copy JSON' }}</span>
-      </button>
+  <div class="flex flex-col gap-3 rounded-lg border border-default bg-(--bg-elevated) p-4 text-sm">
+    <div class="flex items-center justify-between gap-2">
+      <span class="font-semibold text-highlighted">Event detail</span>
+      <UButton
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        icon="i-lucide-copy"
+        title="Copy event JSON"
+        :label="copied === '__json__' ? 'copied' : 'Copy JSON'"
+        @click="copyJson"
+      />
     </div>
-
-    <div class="detail-fields">
-      <div
+    <div class="flex flex-col">
+      <button
         v-for="[key, val] in fieldEntries(ev)"
         :key="key"
-        class="detail-field"
+        type="button"
+        class="detail-field grid grid-cols-[minmax(8rem,14rem)_1fr] items-baseline gap-3 rounded-md px-2 py-1 text-start hover:bg-elevated"
+        title="Click to copy"
         @click="copyVal(key, val)"
-        :title="'Click to copy'"
       >
-        <span class="detail-key">{{ key }}</span>
-        <span class="detail-val" :class="{ copied: copied === key }">
-          {{ val }}
-        </span>
-      </div>
+        <span class="truncate text-muted">{{ key }}</span>
+        <span
+          :class="['font-mono text-xs wrap-anywhere', copied === key ? 'text-success' : 'text-default']"
+          >{{ val }}</span
+        >
+      </button>
     </div>
-
-    <div v-if="ev.context !== undefined" class="detail-context">
-      <span class="detail-key">context</span>
-      <pre class="detail-pre">{{ JSON.stringify(ev.context, null, 2) }}</pre>
+    <div v-if="ev.context !== undefined" class="flex flex-col gap-1.5 px-2">
+      <span class="text-muted">context</span>
+      <pre
+        class="max-h-96 overflow-auto rounded-md border border-default bg-default p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
+        >{{ JSON.stringify(ev.context, null, 2) }}</pre>
     </div>
   </div>
 </template>
-
-<style scoped>
-.event-detail {
-  padding: var(--space-3) var(--space-4);
-  font-size: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.detail-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-1);
-}
-
-.detail-title {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: .05em;
-  color: var(--text-muted);
-}
-
-.copy-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-}
-.copy-btn:hover { color: var(--accent-text); }
-
-.detail-fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.detail-field {
-  display: flex;
-  gap: var(--space-3);
-  cursor: pointer;
-  border-radius: 3px;
-  padding: 1px 3px;
-}
-.detail-field:hover {
-  background: var(--bg-hover);
-}
-
-.detail-key {
-  color: var(--text-muted);
-  min-width: 140px;
-  font-family: var(--font-mono);
-  flex-shrink: 0;
-}
-
-.detail-val {
-  color: var(--text);
-  font-family: var(--font-mono);
-  word-break: break-all;
-  transition: color 0.15s;
-}
-.detail-val.copied {
-  color: var(--ok);
-}
-
-.detail-context {
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
-}
-
-.detail-pre {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text);
-  white-space: pre;
-  overflow-x: auto;
-  max-height: 280px;
-}
-</style>

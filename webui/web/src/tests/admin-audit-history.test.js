@@ -16,6 +16,7 @@ vi.mock("../api/client.js", () => ({
 
 import AuditHistory from "../views/admin/AuditHistory.vue";
 import * as client from "../api/client.js";
+import { choose } from "./ui.js";
 
 const SAMPLE_EVENT = {
   event_id: "evt-001",
@@ -63,7 +64,7 @@ describe("AuditHistory.vue", () => {
     // Fill form fields
     await w.find("[data-testid='filter-actor']").setValue("alice@example.com");
     await w.find("[data-testid='filter-event-type']").setValue("aikonos.broker.tool.invoked");
-    await w.find("[data-testid='filter-decision']").setValue("1");
+    await choose(w.find("[data-testid='filter-decision']"), "1");
     await w.find("[data-testid='search-btn']").trigger("click");
     await flushPromises();
 
@@ -79,7 +80,7 @@ describe("AuditHistory.vue", () => {
     expect(w.text()).toContain("aikonos.broker.tool.invoked");
     expect(w.text()).toContain("alice@example.com");
     // ui-set: DataTable renders the table
-    expect(w.find(".dt-table").exists()).toBe(true);
+    expect(w.find("table").exists()).toBe(true);
   });
 
   it("'Load more' button is shown when nextCursor is set; clicking it appends next page", async () => {
@@ -217,10 +218,10 @@ describe("AuditHistory.vue", () => {
   it("long actor and resource cells ellipsize and keep the full value in a title", async () => {
     const w = await mountWith([SAMPLE_EVENT]);
     const cells = w.find("[data-testid='audit-history-row']").findAll("td");
-    expect(cells[2].classes()).toContain("overflow");
-    expect(cells[2].attributes("title")).toBe("alice@example.com");
-    expect(cells[3].classes()).toContain("overflow");
-    expect(cells[3].attributes("title")).toBe("aikonos:tool:web.fetch");
+    expect(cells[2].find(".truncate").text()).toBe("alice@example.com");
+    expect(cells[2].find(".truncate").attributes("title")).toBe("alice@example.com");
+    expect(cells[3].find(".truncate").text()).toBe("aikonos:tool:web.fetch");
+    expect(cells[3].find(".truncate").attributes("title")).toBe("aikonos:tool:web.fetch");
   });
 
   // ── Case 4: decision evidence ──────────────────────────────────────────────

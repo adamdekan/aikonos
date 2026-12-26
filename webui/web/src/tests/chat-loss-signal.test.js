@@ -106,6 +106,7 @@ describe("Chat.vue — connection-lost marking (F36 CP2)", () => {
     await flushPromises();
 
     expect(w.text()).not.toContain("Connection lost");
+    expect(w.find("[data-testid='msg-stopped']").exists()).toBe(true);
   });
 
   it("normal RUN_FINISHED stream is unaffected", async () => {
@@ -123,5 +124,6 @@ describe("Chat.vue — connection-lost marking (F36 CP2)", () => {
 
     expect(w.text()).toContain("all good");
     expect(w.text()).not.toContain("Connection lost");
+    expect(w.find("[data-testid='msg-stopped']").exists()).toBe(false);
   });
 });

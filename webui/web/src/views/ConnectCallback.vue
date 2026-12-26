@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import Icon from "../components/Icon.vue";
+
 import { completeConnectorAuth } from "../api/connectors.js";
 
 const route = useRoute();
@@ -10,6 +10,7 @@ const router = useRouter();
 const status = ref("pending"); // pending | success | error
 const errorMsg = ref("");
 const connectorId = ref("");
+const back = [{ label: "Back to Connections", to: "/connections", color: "neutral", variant: "outline" }];
 
 onMounted(async () => {
   const code  = route.query.code  ?? "";
@@ -28,68 +29,27 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="callback">
-    <div v-if="status === 'pending'" class="state-pending">
-      <Icon name="spinner" :size="24" class="spin" />
-      <span>Completing connection…</span>
-    </div>
-
-    <div v-else-if="status === 'success'" class="state-success" data-testid="callback-success">
-      <Icon name="check" :size="24" />
-      <p>Connected successfully.</p>
-      <a href="/connections" @click.prevent="router.push('/connections')">Back to Connections</a>
-    </div>
-
-    <div v-else class="state-error" data-testid="callback-error">
-      <Icon name="close" :size="24" />
-      <p>{{ errorMsg }}</p>
-      <a href="/connections" @click.prevent="router.push('/connections')">Back to Connections</a>
-    </div>
+  <div class="flex h-svh items-center justify-center p-4">
+    <UEmpty
+      v-if="status === 'pending'"
+      icon="i-lucide-loader-circle"
+      title="Completing connection…"
+      :ui="{ avatar: 'animate-spin' }"
+    />
+    <UEmpty
+      v-else-if="status === 'success'"
+      data-testid="callback-success"
+      icon="i-lucide-circle-check"
+      title="Connected successfully."
+      :actions="back"
+    />
+    <UEmpty
+      v-else
+      data-testid="callback-error"
+      icon="i-lucide-circle-alert"
+      title="Connection failed"
+      :description="errorMsg"
+      :actions="back"
+    />
   </div>
 </template>
-
-<style scoped>
-.callback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 60vh;
-  padding: 2rem;
-}
-
-.state-pending,
-.state-success,
-.state-error {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1rem;
-  text-align: center;
-}
-
-.state-success {
-  color: var(--ok);
-}
-
-.state-error {
-  color: var(--danger);
-}
-
-.state-pending {
-  color: var(--text-muted);
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-p {
-  margin: 0;
-  font-size: 0.9375rem;
-  color: var(--text);
-}
-</style>

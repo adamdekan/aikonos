@@ -17,6 +17,7 @@ vi.mock("../api/admin.js", () => ({
 
 import Network from "../views/admin/Network.vue";
 import * as adminApi from "../api/admin.js";
+import { choose } from "./ui.js";
 
 const SAMPLE_RULE = {
   id: "r1",
@@ -66,7 +67,7 @@ describe("Network.vue", () => {
     await flushPromises();
 
     await w.find("[data-testid='rule-host']").setValue("*.evil.com");
-    await w.find("[data-testid='rule-action']").setValue("DENY");
+    await choose(w.find("[data-testid='rule-action']"), "DENY");
     await w.find("[data-testid='add-rule-btn']").trigger("click");
     await flushPromises();
 

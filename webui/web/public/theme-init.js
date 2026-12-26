@@ -13,5 +13,9 @@
       theme = "light";
     }
   } catch (_) {}
-  document.documentElement.setAttribute("data-theme", theme);
+  var root = document.documentElement;
+  root.setAttribute("data-theme", theme);
+  // Nuxt UI's dark variant keys on the class, the tokens on data-theme.
+  root.classList.toggle("dark", theme === "dark");
+  root.classList.toggle("light", theme === "light");
 })();

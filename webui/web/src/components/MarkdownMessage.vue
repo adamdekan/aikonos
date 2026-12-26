@@ -37,6 +37,12 @@ const controls = { table: { download: false } };
   line-height: 1.6;
 }
 
+/* The library redefines --border inside its own markup, so the app border colour
+   goes in by its Nuxt UI name. */
+.markdown-message.markdown-message :deep(*) {
+  border-color: var(--ui-border);
+}
+
 .markdown-message :deep(p) {
   margin: 0 0 0.5rem;
 }
@@ -57,7 +63,7 @@ const controls = { table: { download: false } };
 
 .markdown-message :deep(code) {
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
   padding: 0.1em 0.35em;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -66,7 +72,6 @@ const controls = { table: { download: false } };
 
 .markdown-message :deep(pre) {
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 0.75rem 1rem;
   overflow-x: auto;
@@ -90,7 +95,7 @@ const controls = { table: { download: false } };
 
 .markdown-message :deep(th),
 .markdown-message :deep(td) {
-  border: 1px solid var(--border);
+  border: 1px solid var(--ui-border);
   padding: 0.375rem 0.625rem;
   text-align: left;
 }

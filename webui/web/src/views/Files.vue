@@ -1,7 +1,10 @@
 <script setup>
+import PageShell from "../components/ui/PageShell.vue";
 import { ref, computed, onMounted } from "vue";
 import { storeToRefs } from "pinia";
-import Icon from "../components/Icon.vue";
+import FileButton from "../components/ui/FileButton.vue";
+import ConfirmDialog from "../components/ui/ConfirmDialog.vue";
+
 import ErrorBanner from "../components/ui/ErrorBanner.vue";
 import { listFiles, uploadFile, downloadFile, deleteFile, moveFile, createDir } from "../api/files.js";
 import { fileToBase64 } from "../lib/base64.js";
@@ -85,6 +88,10 @@ const breadcrumbs = computed(() => {
   }
   return crumbs;
 });
+
+function fileIcon(f) {
+  return f.isDir ? "i-lucide-folder" : "i-lucide-file";
+}
 
 function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -324,475 +331,180 @@ defineExpose({ handleFileUpload });
 </script>
 
 <template>
-  <div class="view">
-    <header class="view-header">
-      <Icon name="files" :size="20" />
-      <h2 class="view-title">Files</h2>
-      <span v-if="wsLoaded" class="backend-chip" data-testid="backend-indicator">{{ backendLabel }}</span>
-      <button class="btn-ghost" data-testid="new-folder-btn" @click="openNewFolder">
-        <Icon name="plus" :size="15" />
+  <PageShell title="Files" icon="i-lucide-folder">
+    <template #badge>
+      <UBadge v-if="wsLoaded" class="whitespace-nowrap max-sm:hidden" data-testid="backend-indicator">{{ backendLabel }}</UBadge>
+    </template>
+    <template #actions>
+      <UButton
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-plus"
+        data-testid="new-folder-btn"
+        @click="openNewFolder"
+      >
         New folder
-      </button>
-      <label class="btn-accent upload-label">
-        <Icon name="upload" :size="15" />
-        Upload
-        <input type="file" class="file-input-hidden" @change="onFileInputChange" />
-      </label>
-    </header>
-
-    <nav class="breadcrumbs">
-      <template v-for="(crumb, i) in breadcrumbs" :key="crumb.path">
-        <span v-if="i > 0" class="breadcrumb-sep">/</span>
-        <button
-          class="breadcrumb"
-          :data-testid="`breadcrumb-${i}`"
-          @click="goToCrumb(crumb.path)"
-        >{{ crumb.label }}</button>
-      </template>
-    </nav>
-
-    <input
-      v-model="folderFilter"
-      type="text"
-      class="folder-filter-input"
-      data-testid="folder-filter-input"
-      placeholder="filter this folder…"
-      aria-label="Filter files in this folder"
-    />
-
-    <div v-if="newFolderOpen" class="inline-form">
-      <input
-        class="inline-input"
-        data-testid="new-folder-input"
-        v-model="newFolderName"
-        placeholder="Folder name"
-        autofocus
-        @keyup.enter="confirmNewFolder"
-        @keyup.esc="newFolderOpen = false"
+      </UButton>
+      <FileButton label="Upload" @change="onFileInputChange" />
+    </template>
+    <div class="flex flex-wrap items-center gap-2">
+      <nav class="flex min-w-0 flex-wrap items-center" aria-label="Folder path">
+        <template v-for="(crumb, i) in breadcrumbs" :key="crumb.path">
+          <UIcon v-if="i > 0" name="i-lucide-chevron-right" class="size-4 text-dimmed" />
+          <UButton
+            color="neutral"
+            variant="link"
+            size="sm"
+            :class="i === breadcrumbs.length - 1 ? 'text-highlighted' : 'text-muted'"
+            :aria-current="i === breadcrumbs.length - 1 ? 'location' : undefined"
+            :data-testid="`breadcrumb-${i}`"
+            :label="crumb.label"
+            @click="goToCrumb(crumb.path)"
+          />
+        </template>
+      </nav>
+      <UInput
+        v-model="folderFilter"
+        icon="i-lucide-search"
+        class="w-full sm:ms-auto sm:w-64"
+        data-testid="folder-filter-input"
+        placeholder="filter this folder…"
+        aria-label="Filter files in this folder"
       />
     </div>
-
+    <UInput
+      v-if="newFolderOpen"
+      v-model="newFolderName"
+      icon="i-lucide-folder-plus"
+      class="w-full sm:w-80"
+      data-testid="new-folder-input"
+      placeholder="Folder name, then Enter"
+      aria-label="Folder name"
+      autofocus
+      @keyup.enter="confirmNewFolder"
+      @keyup.esc="newFolderOpen = false"
+    />
     <div v-if="showReconnectBanner" data-testid="reconnect-banner">
-      <ErrorBanner message="OneDrive connection needs to be refreshed — it reconnects automatically on your next sign-in." />
+      <ErrorBanner
+        message="OneDrive connection needs to be refreshed — it reconnects automatically on your next sign-in."
+      />
     </div>
-
     <ErrorBanner v-if="error" :message="error" />
-
     <div
-      class="dropzone"
+      :class="[
+        'dropzone min-h-60 rounded-lg border transition-colors',
+        dragActive
+          ? 'drag-active border-dashed border-primary bg-primary/10'
+          : 'border-default bg-(--bg-elevated)',
+      ]"
       data-testid="dropzone"
-      :class="{ 'drag-active': dragActive }"
       @dragover="onDragOver"
       @dragleave="onDragLeave"
       @drop="onDrop($event)"
     >
-      <div v-if="loading" class="empty" data-testid="loading">Loading…</div>
-      <div v-else-if="currentEntries.length === 0 && !error" class="empty">This folder is empty.</div>
-
-      <ul v-if="!loading && currentEntries.length > 0" class="file-list">
+      <div
+        v-if="loading"
+        class="flex flex-col gap-2 p-3"
+        role="status"
+        aria-label="Loading"
+        data-testid="loading"
+      >
+        <USkeleton v-for="n in 4" :key="n" class="h-9 w-full" />
+      </div>
+      <UEmpty
+        v-else-if="currentEntries.length === 0 && !error"
+        icon="i-lucide-folder-open"
+        :description="
+          folderFilter ? 'No files match.' : 'This folder is empty. Drop files here to upload them.'
+        "
+      />
+      <ul v-else class="divide-y divide-default">
         <li
           v-for="f in currentEntries"
           :key="f.path"
-          :class="f.isDir ? 'file-row folder-row' : 'file-row'"
+          :class="[
+            'flex min-h-12 items-center gap-1 px-2 py-1.5 hover:bg-elevated',
+            f.isDir && 'cursor-pointer',
+          ]"
           :data-testid="f.isDir ? 'folder-row' : 'file-row'"
           @click="f.isDir && renamingPath !== f.path ? openFolder(f.path) : null"
           @dragover.stop="f.isDir ? onDragOver($event) : null"
           @dragleave.stop="f.isDir ? onDragLeave() : null"
           @drop.stop="f.isDir ? onDrop($event, f.path) : null"
         >
-          <template v-if="renamingPath === f.path">
-            <Icon :name="f.isDir ? 'files' : 'file'" :size="15" />
-            <input
-              class="inline-input rename-inline"
-              data-testid="rename-input"
-              v-model="renameName"
-              autofocus
-              @keyup.enter="confirmRename(f.path)"
-              @keyup.esc="renamingPath = null"
-              @blur="confirmRename(f.path)"
-              @click.stop
-            />
-          </template>
+          <UInput
+            v-if="renamingPath === f.path"
+            v-model="renameName"
+            :icon="fileIcon(f)"
+            class="w-full"
+            data-testid="rename-input"
+            aria-label="New name"
+            autofocus
+            @keyup.enter="confirmRename(f.path)"
+            @keyup.esc="renamingPath = null"
+            @blur="confirmRename(f.path)"
+            @click.stop
+          />
           <template v-else>
             <component
               :is="f.isDir ? 'button' : 'span'"
               :type="f.isDir ? 'button' : undefined"
-              class="file-path-btn"
-              :class="{ 'is-dir': f.isDir }"
+              class="file-path-btn flex min-w-0 flex-1 items-center gap-2 px-1 text-start text-sm"
             >
-              <Icon :name="f.isDir ? 'files' : 'file'" :size="15" />
-              <span class="file-path">{{ basename(f.path) }}</span>
+              <UIcon
+                :name="fileIcon(f)"
+                :class="['size-4 shrink-0', f.isDir ? 'text-primary' : 'text-muted']"
+              />
+              <span class="truncate">{{ basename(f.path) }}</span>
             </component>
-            <span v-if="!f.isDir" class="file-size">{{ formatSize(f.size) }}</span>
-            <button
-              class="btn-icon"
+            <span v-if="!f.isDir" class="shrink-0 px-2 text-xs text-muted tabular-nums">{{
+              formatSize(f.size)
+            }}</span>
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              icon="i-lucide-pencil"
+              title="Rename"
               :data-testid="`rename-btn-${f.path}`"
               :aria-label="`Rename ${f.path}`"
               @click.stop="startRename(f.path)"
-            >
-              <Icon name="customize" :size="15" />
-            </button>
-            <button
+            />
+            <UButton
               v-if="!f.isDir"
-              class="btn-icon"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              icon="i-lucide-download"
+              title="Download"
               :data-testid="`download-${f.path}`"
               :aria-label="`Download ${f.path}`"
               @click.stop="triggerDownload(f.path)"
-            >
-              <Icon name="download" :size="15" />
-            </button>
-            <button
-              class="btn-icon btn-icon-danger"
+            />
+            <UButton
+              color="error"
+              variant="ghost"
+              size="sm"
+              icon="i-lucide-trash-2"
+              title="Delete"
               :data-testid="`delete-${f.path}`"
               :aria-label="`Delete ${f.path}`"
               @click.stop="requestDelete(f.path)"
-            >
-              <Icon name="trash" :size="15" />
-            </button>
+            />
           </template>
         </li>
       </ul>
     </div>
-
-    <!-- Delete confirmation — mirrors Workflows.vue's del-backdrop idiom. -->
-    <div v-if="pendingDelete" class="del-backdrop" data-testid="delete-confirm">
-      <div class="del-modal" role="dialog" aria-modal="true" aria-labelledby="del-title">
-        <header class="del-header">
-          <Icon name="trash" :size="16" />
-          <span id="del-title" class="del-title">Delete</span>
-        </header>
-        <p class="del-body">
-          Delete <strong>{{ basename(pendingDelete) }}</strong>? This cannot be undone.
-        </p>
-        <footer class="del-footer">
-          <button class="btn-cancel" data-testid="cancel-delete" @click="cancelDelete">Cancel</button>
-          <button class="btn-danger-solid" data-testid="confirm-delete" @click="confirmDelete">Delete</button>
-        </footer>
-      </div>
-    </div>
-  </div>
+    <ConfirmDialog
+      :open="!!pendingDelete"
+      title="Delete"
+      data-testid="delete-confirm"
+      @confirm="confirmDelete"
+      @close="cancelDelete"
+    >
+      <p v-if="pendingDelete" class="text-sm">
+        Delete <strong>{{ basename(pendingDelete) }}</strong>? This cannot be undone.
+      </p>
+    </ConfirmDialog>
+  </PageShell>
 </template>
-
-<style scoped>
-.view {
-  padding: 2rem;
-  max-width: 720px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.view-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--text);
-}
-
-.view-title {
-  flex: 1;
-  font-family: var(--font-sans);
-  font-size: 1.25rem;
-  font-weight: 500;
-  margin: 0;
-}
-
-.backend-chip {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  padding: 0.1875rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.breadcrumbs {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-  margin-top: -0.75rem;
-}
-
-.breadcrumb {
-  background: transparent;
-  border: none;
-  padding: 0;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-family: var(--font-sans);
-  font-size: 0.8125rem;
-}
-
-.breadcrumb:hover {
-  color: var(--text);
-  text-decoration: underline;
-}
-
-.breadcrumb-sep {
-  color: var(--text-faint);
-}
-
-.inline-form {
-  display: flex;
-}
-
-.inline-input {
-  flex: 1;
-  padding: 0.4375rem 0.75rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-}
-
-.rename-inline {
-  flex: 1;
-}
-
-.folder-filter-input {
-  padding: 0.4375rem 0.75rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.8125rem;
-}
-
-.dropzone {
-  border-radius: var(--radius-sm);
-  transition: background 0.15s, outline 0.15s;
-  outline: 2px dashed transparent;
-  outline-offset: 4px;
-}
-
-.dropzone.drag-active {
-  outline-color: var(--accent-text);
-  background: var(--fill-muted);
-}
-
-.empty {
-  color: var(--text-faint);
-  font-size: 0.875rem;
-}
-
-.file-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-
-.file-row {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0.625rem 1rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.file-path-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-width: 0;
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: default;
-  color: var(--text);
-  text-align: left;
-  font: inherit;
-}
-
-.file-path-btn.is-dir {
-  cursor: pointer;
-}
-
-.file-path-btn.is-dir:hover .file-path {
-  text-decoration: underline;
-}
-
-.file-path {
-  flex: 1;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-size {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.btn-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-  flex-shrink: 0;
-}
-
-.btn-icon:hover {
-  background: var(--fill-muted);
-  color: var(--text);
-}
-
-.btn-icon-danger:hover {
-  background: var(--fill-danger);
-  color: var(--danger);
-}
-
-.btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.4375rem 0.875rem;
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.btn-ghost:hover {
-  background: var(--fill-muted);
-}
-
-.btn-accent {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.4375rem 0.875rem;
-  background: var(--accent);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-on-accent);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.btn-accent:hover {
-  background: var(--accent-hover);
-}
-
-.upload-label {
-  margin-left: 0;
-}
-
-.file-input-hidden {
-  position: absolute;
-  width: 0;
-  height: 0;
-  opacity: 0;
-  overflow: hidden;
-}
-
-/* ── Delete confirmation modal — mirrors Workflows.vue's del-backdrop idiom ── */
-.del-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.del-modal {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--space-4) var(--space-5);
-  min-width: 320px;
-  max-width: 420px;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.del-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-  color: var(--text);
-}
-
-.del-title {
-  font-size: 0.9375rem;
-}
-
-.del-body {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text);
-}
-
-.del-footer {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-  margin-top: var(--space-2);
-}
-
-.btn-cancel {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-
-.btn-cancel:hover {
-  background: var(--fill-muted);
-}
-
-.btn-danger-solid {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--danger);
-  color: var(--text-on-status);
-  border: 1px solid transparent;
-}
-
-.btn-danger-solid:hover {
-  filter: brightness(1.1);
-}
-
-</style>

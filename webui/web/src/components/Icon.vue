@@ -1,4 +1,7 @@
 <script setup>
+// The web console draws Lucide icons (UIcon). This file stays because the
+// Windows app takes its glyphs from the GLYPHS table below, and its tests
+// compare the two.
 const props = defineProps({
   name: { type: String, required: true },
   size: { type: Number, default: 20 },

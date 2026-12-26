@@ -63,66 +63,52 @@ onMounted(load);
 </script>
 
 <template>
-  <section v-if="approvals.length || error" class="section" data-testid="pending-approvals">
-    <h3 class="section-title">Pending approvals</h3>
-    <p v-if="error" class="pa-error" role="alert">{{ error }}</p>
-    <ul class="pa-list">
+  <section v-if="approvals.length || error" class="flex flex-col gap-3" data-testid="pending-approvals">
+    <h3 class="text-sm font-semibold text-highlighted">Pending approvals</h3>
+    <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
+    <ul class="flex flex-col gap-2">
       <li
         v-for="a in approvals"
         :key="a.taskId"
-        class="pa-row"
-        :class="{ 'pa-focus': a.taskId === focusTask }"
+        class="flex flex-col gap-3 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+        :class="{ 'pa-focus ring-2 ring-primary': a.taskId === focusTask }"
         :data-testid="`approval-${a.taskId}`"
         :aria-current="a.taskId === focusTask ? 'true' : undefined"
       >
-        <div class="pa-meta">
+        <div class="flex flex-wrap items-center gap-2 text-sm text-muted">
           <span>{{ a.requesterId }}</span>
-          <span v-if="a.stepUp" class="pa-pill">STEP-UP</span>
+          <UBadge v-if="a.stepUp" color="warning">STEP-UP</UBadge>
           <span>{{ a.approvals }} of {{ a.requiresN }} approvals</span>
         </div>
-        <div v-for="s in a.steps" :key="s.seq" class="pa-step">
+        <div v-for="s in a.steps" :key="s.seq" class="flex flex-col gap-1 text-sm">
           <code>{{ s.toolId }}</code>
           <ArgsView :args="s.args ?? null" />
         </div>
-        <div class="pa-actions">
-          <button
+        <div class="flex flex-wrap justify-end gap-2">
+          <UButton
+            size="sm"
             v-if="stepUp?.taskId === a.taskId"
-            class="pa-btn pa-approve"
             :disabled="busy === a.taskId"
             :data-testid="`approval-step-up-${a.taskId}`"
             @click="verifyAndApprove(a)"
-          >Verify sign-in and approve</button>
-          <button class="pa-btn" :disabled="busy === a.taskId" data-action="deny" @click="decide(a, false)">Deny</button>
-          <button class="pa-btn pa-approve" :disabled="busy === a.taskId" data-action="approve" @click="decide(a, true)">Approve</button>
+          >
+            Verify sign-in and approve
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :disabled="busy === a.taskId"
+            data-action="deny"
+            @click="decide(a, false)"
+          >
+            Deny
+          </UButton>
+          <UButton size="sm" :disabled="busy === a.taskId" data-action="approve" @click="decide(a, true)">
+            Approve
+          </UButton>
         </div>
       </li>
     </ul>
   </section>
 </template>
-
-<style scoped>
-.section { display: flex; flex-direction: column; gap: var(--space-4); }
-.section-title {
-  font-size: 0.8125rem; font-weight: 500; color: var(--text-muted);
-  text-transform: uppercase; letter-spacing: 0.05em; margin: 0;
-}
-.pa-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.pa-row {
-  display: flex; flex-direction: column; gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm);
-}
-.pa-focus { border-color: var(--accent-text); }
-.pa-meta { display: flex; flex-wrap: wrap; gap: var(--space-3); font-size: 0.75rem; color: var(--text-muted); }
-.pa-pill { color: var(--accent-text); font-weight: 600; }
-.pa-step { display: flex; flex-direction: column; gap: var(--space-2); }
-.pa-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
-.pa-btn {
-  padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm);
-  border: 1px solid var(--border); background: transparent; color: var(--text);
-  font-family: var(--font-sans); cursor: pointer;
-}
-.pa-approve { background: var(--ok); border-color: transparent; color: var(--text-on-status); }
-.pa-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.pa-error { margin: 0; font-size: 0.8125rem; color: var(--danger); }
-</style>

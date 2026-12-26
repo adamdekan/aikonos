@@ -2,7 +2,6 @@
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 import Sidebar from "./components/Sidebar.vue";
-import Toast from "./components/ui/Toast.vue";
 import ErrorBanner from "./components/ui/ErrorBanner.vue";
 import { accountBlocked } from "./api/client.js";
 import { useUserStore } from "./store/user";
@@ -22,52 +21,26 @@ const isPublic = computed(() => route.meta.public === true);
 </script>
 
 <template>
-  <div v-if="authed" class="app-shell">
-    <Sidebar />
-    <main class="main-pane scroll-min" v-autoscroll>
-      <div v-if="accountBlocked" class="account-blocked" data-testid="account-blocked-banner">
-        <ErrorBanner message="Your account is blocked. Contact an admin to restore access." />
-      </div>
-      <router-view :key="userStore.user" />
-    </main>
-  </div>
-  <router-view v-else-if="isPublic" />
-  <div v-else class="auth-splash" data-testid="auth-splash">
-    <p>Authenticating…</p>
-  </div>
-  <Toast />
+  <UApp :toaster="{ position: 'bottom-right' }">
+    <!-- First, so that signing in does not remount the callback view and run the
+         code exchange twice. -->
+    <router-view v-if="isPublic" />
+    <UDashboardGroup v-else-if="authed" class="app-shell" storage="local" storage-key="aikonos" unit="rem">
+      <Sidebar />
+      <main class="main-pane flex min-h-0 min-w-0 flex-1 flex-col">
+        <div v-if="accountBlocked" class="shrink-0 px-4 pt-3" data-testid="account-blocked-banner">
+          <ErrorBanner message="Your account is blocked. Contact an admin to restore access." />
+        </div>
+        <router-view :key="userStore.user" />
+      </main>
+    </UDashboardGroup>
+    <div
+      v-else
+      class="flex h-svh items-center justify-center gap-2 text-sm text-muted"
+      data-testid="auth-splash"
+    >
+      <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+      <p>Authenticating…</p>
+    </div>
+  </UApp>
 </template>
-
-<style>
-@import "./styles/tokens.css";
-
-.app-shell {
-  display: flex;
-  height: 100vh;
-  overflow: hidden;
-}
-
-.main-pane {
-  flex: 1;
-  min-width: 0;
-  height: 100vh;
-  overflow-y: auto;
-  /* Reserve the scrollbar gutter so switching between page-scroll views
-     (Chat, Files) and inner-scroll views (Audit, Access Control) doesn't
-     shift content horizontally as the scrollbar appears/disappears. */
-  scrollbar-gutter: stable;
-}
-
-.account-blocked {
-  padding: 12px 16px 0;
-}
-
-.auth-splash {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100vh;
-  color: var(--text-muted);
-  font-size: 14px;
-}
-</style>

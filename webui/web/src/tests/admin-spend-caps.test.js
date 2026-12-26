@@ -70,12 +70,11 @@ describe("SpendCaps.vue", () => {
     useUserStore().setFromProfile({ email: "admin@example.com", sub: "admin@example.com" });
     vi.clearAllMocks();
     const { toasts } = useToast();
-    toasts.splice(0);
+    toasts.value = [];
     adminApi.listMembers.mockResolvedValue({ members: [{ subject: "alice@example.com", name: "Alice", email: "alice@example.com" }] });
     adminApi.listAgents.mockResolvedValue({ agents: [{ id: "agent-1", name: "Agent One" }] });
   });
   afterEach(() => {
-    document.body.innerHTML = "";
     vi.restoreAllMocks();
   });
 
@@ -184,8 +183,8 @@ describe("SpendCaps.vue", () => {
     await flushPromises();
 
     expect(adminApi.deleteSpendCap).toHaveBeenCalledWith("cap-org");
-    expect(toasts.some((t) => t.type === "error")).toBe(true);
-    expect(toasts.some((t) => t.type === "ok")).toBe(false);
+    expect(toasts.value.some((t) => t.color === "error")).toBe(true);
+    expect(toasts.value.some((t) => t.color === "success")).toBe(false);
     // listSpendCaps only called once for the initial load — no re-fetch after a forbidden clear.
     expect(adminApi.listSpendCaps).toHaveBeenCalledTimes(1);
   });
@@ -201,6 +200,6 @@ describe("SpendCaps.vue", () => {
     await flushPromises();
 
     expect(adminApi.deleteSpendCap).toHaveBeenCalledWith("cap-org");
-    expect(toasts.some((t) => t.type === "ok")).toBe(true);
+    expect(toasts.value.some((t) => t.color === "success")).toBe(true);
   });
 });

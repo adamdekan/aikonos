@@ -1,13 +1,14 @@
 <script setup>
+import PageShell from "../components/ui/PageShell.vue";
 // Personal skills — Skills view.
 // My skills: owner-managed rows (Share/Delete/Import). Granted skills: the
 // read-only admin-bundle half of GET /skills — no share/edit/delete, ever.
 // A 403 (no skill:personal-skills grant) is not an error: the nav entry stays
 // (per spec), and this view renders an informative no-access panel instead.
 import { computed, onMounted, ref } from "vue";
-import Icon from "../components/Icon.vue";
+import FileButton from "../components/ui/FileButton.vue";
+import ConfirmDialog from "../components/ui/ConfirmDialog.vue";
 import ErrorBanner from "../components/ui/ErrorBanner.vue";
-import EmptyState from "../components/ui/EmptyState.vue";
 import ShareSkillModal from "../components/ShareSkillModal.vue";
 import { useToast } from "../components/ui/useToast.js";
 import { listSkills, importSkill, deleteSkill } from "../api/skills.js";
@@ -175,117 +176,137 @@ defineExpose({ deleteTarget, importFile });
 </script>
 
 <template>
-  <div class="view">
-    <header class="view-header">
-      <Icon name="book" :size="20" />
-      <h2 class="view-title">Skills</h2>
-    </header>
-
+  <PageShell title="Skills" icon="i-lucide-book-open">
     <ErrorBanner v-if="error" :message="error" />
-
     <!-- A blocked account gets the global banner (App.vue), not a grant hint. -->
     <template v-if="accountBlocked" />
-    <EmptyState
+    <UEmpty
       v-else-if="forbidden"
       data-testid="forbidden"
-      icon="admin"
-      message="You do not have access to personal skills. Ask an admin to grant skill:personal-skills."
+      icon="i-lucide-shield-user"
+      description="You do not have access to personal skills. Ask an admin to grant skill:personal-skills."
     />
-
     <template v-else>
-      <input
+      <UInput
         v-if="skills.length > 0 || granted.length > 0"
         v-model="nameFilter"
-        type="text"
-        class="skill-filter-input"
+        icon="i-lucide-search"
+        class="w-full sm:w-64"
         data-testid="skill-filter-input"
         placeholder="Filter skills by name…"
         aria-label="Filter skills by name"
       />
-
-      <div v-if="loading && skills.length === 0 && granted.length === 0" class="empty" data-testid="loading">
+      <div
+        v-if="loading && skills.length === 0 && granted.length === 0"
+        class="py-8 text-center text-sm text-muted"
+        data-testid="loading"
+      >
         Loading…
       </div>
-
       <!-- My skills -->
-      <section class="section">
-        <h3 class="section-title">My skills</h3>
-
-        <div class="import-row">
-          <label class="btn-sm import-btn">
-            <Icon name="upload" :size="14" />
-            {{ importing ? "Importing…" : "Import" }}
-            <input
-              type="file"
-              accept=".zip,.skill,.md"
-              class="import-input-hidden"
-              data-testid="import-input"
-              :disabled="importing"
-              @change="onImportFileChange"
-            />
-          </label>
+      <section class="flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-highlighted">My skills</h3>
+          <FileButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :label="importing ? 'Importing…' : 'Import'"
+            accept=".zip,.skill,.md"
+            data-testid="import-input"
+            :loading="importing"
+            @change="onImportFileChange"
+          />
         </div>
-
-        <p v-if="importError" class="skill-error" role="alert" data-testid="import-error">{{ importError }}</p>
-        <p v-if="importConflict" class="skill-error" role="alert" data-testid="import-conflict">
+        <p v-if="importError" class="text-sm text-error" role="alert" data-testid="import-error">
+          {{ importError }}
+        </p>
+        <p v-if="importConflict" class="text-sm text-error" role="alert" data-testid="import-conflict">
           {{ importConflict.message }} Suggested name: "{{ importConflict.suggestedName }}" (rename inside the
           bundle and re-import to use it).
         </p>
-
-        <ul v-if="filteredSkills.length > 0" class="skill-list">
-          <li v-for="s in filteredSkills" :key="s.name" class="skill-card" data-testid="skill-row">
-            <div class="card-body">
-              <div class="card-name">{{ s.name }}</div>
-              <div class="card-meta">
-                <span class="badge" :class="s.valid ? 'badge-ok' : 'badge-danger'" data-testid="skill-status">
+        <ul v-if="filteredSkills.length > 0" class="flex flex-col gap-2">
+          <li
+            v-for="s in filteredSkills"
+            :key="s.name"
+            class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center rounded-lg border border-default bg-(--bg-elevated)"
+            data-testid="skill-row"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-sm font-medium text-highlighted">{{ s.name }}</div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <UBadge :color="s.valid ? 'success' : 'error'" data-testid="skill-status">
                   {{ s.valid ? "valid" : "invalid" }}
-                </span>
-                <span v-if="!s.valid && s.warning" class="missing-req" data-testid="skill-warning">
+                </UBadge>
+                <span v-if="!s.valid && s.warning" class="text-xs text-warning" data-testid="skill-warning">
                   {{ s.warning }}
                 </span>
-                <span class="badge badge-muted">{{ formatSize(s.sizeBytes) }}</span>
+                <UBadge>{{ formatSize(s.sizeBytes) }}</UBadge>
               </div>
             </div>
-            <div class="card-actions">
-              <button class="btn-sm" data-testid="btn-share" @click="openShare(s)">Share</button>
-              <button class="btn-sm btn-danger" data-testid="btn-delete" @click="openDeleteConfirm(s)">Delete</button>
+            <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                data-testid="btn-share"
+                @click="openShare(s)"
+              >
+                Share
+              </UButton>
+              <UButton
+                color="error"
+                variant="soft"
+                size="sm"
+                data-testid="btn-delete"
+                @click="openDeleteConfirm(s)"
+              >
+                Delete
+              </UButton>
             </div>
           </li>
         </ul>
-
-        <div v-else-if="!loading" class="empty" data-testid="empty-my-skills">
+        <div v-else-if="!loading" class="py-8 text-center text-sm text-muted" data-testid="empty-my-skills">
           No skills yet. Author a SKILL.md under Skills/&lt;name&gt;/ or import a bundle above.
         </div>
       </section>
-
       <!-- Granted skills (read-only) -->
-      <section v-if="granted.length > 0 || grantedUnavailable" class="section">
-        <h3 class="section-title">Granted skills</h3>
-
+      <section v-if="granted.length > 0 || grantedUnavailable" class="flex flex-col gap-3">
+        <h3 class="text-sm font-semibold text-highlighted">Granted skills</h3>
         <ErrorBanner
           v-if="grantedUnavailable"
           message="Granted skills are temporarily unavailable."
           data-testid="granted-unavailable"
         />
-
-        <ul v-if="filteredGranted.length > 0" class="skill-list">
+        <ul v-if="filteredGranted.length > 0" class="flex flex-col gap-2">
           <li v-for="g in filteredGranted" :key="g.id" data-testid="granted-row">
-            <div class="skill-card">
-              <div class="card-body">
-                <div class="card-name">{{ g.name }}</div>
-                <div class="card-desc">{{ g.description }}</div>
+            <div
+              class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center rounded-lg border border-default bg-(--bg-elevated)"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-sm font-medium text-highlighted">{{ g.name }}</div>
+                <div class="mt-1 text-sm text-muted">{{ g.description }}</div>
               </div>
-              <div class="card-actions">
-                <button class="btn-sm" data-testid="btn-view-granted" @click="toggleGrantedDetail(g.id)">
+              <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  data-testid="btn-view-granted"
+                  @click="toggleGrantedDetail(g.id)"
+                >
                   {{ expandedGrantedId === g.id ? "Hide" : "View" }}
-                </button>
+                </UButton>
               </div>
             </div>
-            <pre v-if="expandedGrantedId === g.id" class="granted-body" data-testid="granted-detail">{{ g.body }}</pre>
+            <pre
+              v-if="expandedGrantedId === g.id"
+              class="mt-2 overflow-x-auto rounded-lg border border-default bg-muted p-3 font-mono text-xs whitespace-pre-wrap"
+              data-testid="granted-detail"
+              >{{ g.body }}</pre>
           </li>
         </ul>
       </section>
-
       <div
         v-if="
           !loading &&
@@ -293,333 +314,27 @@ defineExpose({ deleteTarget, importFile });
           filteredSkills.length === 0 &&
           filteredGranted.length === 0
         "
-        class="empty"
+        class="py-8 text-center text-sm text-muted"
         data-testid="no-matches"
       >
         No skills match "{{ nameFilter }}".
       </div>
     </template>
-
-    <ShareSkillModal
-      :skill-name="shareTarget?.name ?? ''"
-      :visible="shareVisible"
-      @close="closeShare"
-    />
-
-    <!-- Delete confirmation -->
-    <div v-if="deleteTarget" class="del-backdrop" data-testid="delete-confirm">
-      <div class="del-modal" role="dialog" aria-modal="true" aria-labelledby="del-title">
-        <header class="del-header">
-          <Icon name="trash" :size="16" />
-          <span id="del-title" class="del-title">Delete skill</span>
-        </header>
-        <p class="del-body">
-          Delete <strong>{{ deleteTarget.name }}</strong>? This removes the whole Skills/{{ deleteTarget.name }}/
-          folder and cannot be undone.
-        </p>
-        <footer class="del-footer">
-          <button class="btn-cancel" :disabled="deletePending" @click="closeDeleteConfirm">Cancel</button>
-          <button
-            class="btn-danger-solid"
-            :disabled="deletePending"
-            data-testid="btn-delete-confirm"
-            @click="confirmDelete"
-          >{{ deletePending ? "Deleting…" : "Delete" }}</button>
-        </footer>
-      </div>
-    </div>
-  </div>
+    <ShareSkillModal :skill-name="shareTarget?.name ?? ''" :visible="shareVisible" @close="closeShare" />
+    <ConfirmDialog
+      :open="!!deleteTarget"
+      title="Delete skill"
+      :pending="deletePending"
+      confirm-testid="btn-delete-confirm"
+      data-testid="delete-confirm"
+      @confirm="confirmDelete"
+      @close="closeDeleteConfirm"
+    >
+      <p v-if="deleteTarget" class="text-sm">
+        Delete <strong>{{ deleteTarget.name }}</strong>? This removes the whole Skills/{{
+          deleteTarget.name
+        }}/ folder and cannot be undone.
+      </p>
+    </ConfirmDialog>
+  </PageShell>
 </template>
-
-<style scoped>
-.view {
-  padding: 2rem;
-  max-width: 800px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.view-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--text);
-}
-
-.view-title {
-  font-family: var(--font-sans);
-  font-size: 1.25rem;
-  font-weight: 500;
-  margin: 0;
-}
-
-.skill-filter-input {
-  padding: 0.4375rem 0.75rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.section-title {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin: 0;
-}
-
-.import-row {
-  display: flex;
-}
-
-.import-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  cursor: pointer;
-  width: fit-content;
-}
-
-.import-input-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  overflow: hidden;
-}
-
-.skill-error {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--danger);
-}
-
-.skill-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.skill-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-  padding: 0.875rem 1rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.card-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.card-name {
-  font-size: 0.9375rem;
-  color: var(--text);
-}
-
-.card-desc {
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-}
-
-.card-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.missing-req {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  font-style: italic;
-}
-
-.badge {
-  font-size: 0.6875rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: 999px;
-  font-weight: 500;
-}
-
-.badge-ok {
-  background: var(--fill-accent);
-  color: var(--ok);
-}
-
-.badge-danger {
-  background: var(--fill-danger);
-  color: var(--danger);
-}
-
-.badge-muted {
-  background: var(--fill-muted);
-  color: var(--text-muted);
-}
-
-.card-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-}
-
-.granted-body {
-  margin: 0.5rem 0 0;
-  padding: 0.75rem;
-  background: var(--fill-muted);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 240px;
-  overflow-y: auto;
-}
-
-.btn-sm {
-  padding: 0.25rem 0.625rem;
-  font-size: 0.8125rem;
-  font-family: var(--font-sans);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.btn-sm:not(:disabled):hover {
-  background: var(--fill-muted);
-  color: var(--text);
-}
-
-.btn-sm:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.btn-sm.btn-danger {
-  color: var(--danger);
-}
-
-.btn-sm.btn-danger:not(:disabled):hover {
-  background: var(--fill-danger);
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
-.empty {
-  color: var(--text-faint);
-  font-size: 0.875rem;
-}
-
-/* ── Delete confirmation modal (Workflows.vue precedent) ─────────────────── */
-.del-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.del-modal {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--space-4) var(--space-5);
-  min-width: 320px;
-  max-width: 420px;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.del-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-  color: var(--text);
-}
-
-.del-title {
-  font-size: 0.9375rem;
-}
-
-.del-body {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text);
-}
-
-.del-footer {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-  margin-top: var(--space-2);
-}
-
-.btn-cancel {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-
-.btn-cancel:not(:disabled):hover {
-  background: var(--fill-muted);
-}
-
-.btn-danger-solid {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--danger);
-  color: var(--text-on-status);
-  border: 1px solid transparent;
-}
-
-.btn-danger-solid:not(:disabled):hover {
-  filter: brightness(1.1);
-}
-
-.btn-danger-solid:disabled,
-.btn-cancel:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-</style>

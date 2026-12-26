@@ -7,7 +7,7 @@
 // here, only a target to pick and confirm.
 import { ref, computed, watch } from "vue";
 import { storeToRefs } from "pinia";
-import Icon from "./Icon.vue";
+import Modal from "./ui/Modal.vue";
 import ErrorBanner from "./ui/ErrorBanner.vue";
 import { useDiscoveryStore } from "../store/discovery.js";
 import { shareSkill } from "../api/skills.js";
@@ -98,267 +98,95 @@ function close() {
 </script>
 
 <template>
-  <div v-if="visible" class="share-backdrop" data-testid="share-modal">
-    <div class="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
-      <header class="share-header">
-        <Icon name="send" :size="16" />
-        <span id="share-modal-title" class="share-title">Share "{{ skillName }}"</span>
-        <button class="share-close" aria-label="Close" @click="close">
-          <Icon name="close" :size="14" />
-        </button>
-      </header>
-
-      <hr class="share-divider" />
-
-      <template v-if="step === 'pick'">
-        <input
-          v-model="query"
-          type="text"
-          class="share-search"
-          data-testid="share-search"
-          placeholder="Search people or groups…"
-        />
-        <ErrorBanner v-if="targetsError" :message="targetsError" />
-        <p v-else-if="loading" class="share-loading">Loading…</p>
-        <ul v-else class="share-target-list" data-testid="share-target-list">
-          <li v-for="item in filteredTargets" :key="item.kind === 'group' ? `g:${item.groupId}` : `u:${item.userId}`">
-            <button
-              type="button"
-              class="target-row"
-              :data-testid="`share-target-${item.kind === 'group' ? item.groupId : item.userId}`"
-              @click="selectTarget(item)"
-            >
-              <span class="target-name">{{ item.displayName }}</span>
-              <span v-if="item.kind === 'group'" class="badge badge-muted">group · {{ item.memberCount }}</span>
-            </button>
-          </li>
-        </ul>
-        <p v-if="!loading && !targetsError && filteredTargets.length === 0" class="share-empty">No matches.</p>
-      </template>
-
-      <template v-else-if="step === 'confirm'">
-        <p class="share-confirm-text">
-          Share <strong>{{ skillName }}</strong> with
-          <template v-if="target.kind === 'group'">
-            group <strong>{{ target.displayName }}</strong> ({{ target.memberCount }} people)?
-          </template>
-          <template v-else><strong>{{ target.displayName }}</strong>?</template>
-        </p>
-        <p v-if="target.kind === 'group'" class="share-hint">
-          Only members holding this skill's grant will receive it — others are reported after sending.
-        </p>
-        <p v-if="submitError" class="share-error" role="alert" data-testid="share-error">{{ submitError }}</p>
-      </template>
-
-      <template v-else-if="step === 'result'">
-        <p class="share-confirm-text" data-testid="share-success">
-          Shared <strong>{{ skillName }}</strong> with <strong>{{ target.displayName }}</strong>.
-        </p>
-        <p v-if="target.kind === 'group' && skippedCount > 0" class="share-hint" data-testid="share-skip-report">
-          {{ skippedCount }} member{{ skippedCount === 1 ? "" : "s" }} skipped — lack the skill.
-        </p>
-      </template>
-
-      <footer class="share-footer">
-        <template v-if="step === 'pick'">
-          <button class="btn-cancel" @click="close">Cancel</button>
-        </template>
-        <template v-else-if="step === 'confirm'">
-          <button class="btn-cancel" :disabled="submitting" @click="backToPick">Back</button>
-          <button class="btn-share" :disabled="submitting" data-testid="share-confirm-btn" @click="submit">
-            {{ submitting ? "Sharing…" : "Share" }}
-          </button>
+  <Modal
+    data-testid="share-modal"
+    :open="visible"
+    :title="`Share &quot;${skillName}&quot;`"
+    :dismissible="!submitting"
+    @close="close"
+  >
+    <template v-if="step === 'pick'">
+      <UInput
+        v-model="query"
+        icon="i-lucide-search"
+        class="w-full"
+        data-testid="share-search"
+        placeholder="Search people or groups…"
+        aria-label="Search people or groups"
+      />
+      <ErrorBanner v-if="targetsError" :message="targetsError" />
+      <p v-else-if="loading" class="text-sm text-muted">Loading…</p>
+      <ul v-else class="flex max-h-72 flex-col gap-0.5 overflow-y-auto" data-testid="share-target-list">
+        <li
+          v-for="item in filteredTargets"
+          :key="item.kind === 'group' ? `g:${item.groupId}` : `u:${item.userId}`"
+        >
+          <UButton
+            color="neutral"
+            variant="ghost"
+            class="w-full justify-start"
+            :icon="item.kind === 'group' ? 'i-lucide-users' : 'i-lucide-user'"
+            :data-testid="`share-target-${item.kind === 'group' ? item.groupId : item.userId}`"
+            @click="selectTarget(item)"
+          >
+            <span class="truncate">{{ item.displayName }}</span>
+            <UBadge v-if="item.kind === 'group'" class="ms-auto">group · {{ item.memberCount }}</UBadge>
+          </UButton>
+        </li>
+      </ul>
+      <p v-if="!loading && !targetsError && filteredTargets.length === 0" class="text-sm text-muted">
+        No matches.
+      </p>
+    </template>
+    <template v-else-if="step === 'confirm'">
+      <div class="text-sm">
+        Share <strong>{{ skillName }}</strong> with
+        <template v-if="target.kind === 'group'">
+          group <strong>{{ target.displayName }}</strong> ({{ target.memberCount }} people)?
         </template>
         <template v-else>
-          <button class="btn-share" data-testid="share-done-btn" @click="close">Done</button>
+          <strong>{{ target.displayName }}</strong
+          >?
         </template>
-      </footer>
-    </div>
-  </div>
+      </div>
+      <p v-if="target.kind === 'group'" class="text-sm text-muted">
+        Only members holding this skill's grant will receive it — others are reported after sending.
+      </p>
+      <p v-if="submitError" class="text-sm text-error" role="alert" data-testid="share-error">
+        {{ submitError }}
+      </p>
+    </template>
+    <template v-else>
+      <p class="text-sm" data-testid="share-success">
+        Shared <strong>{{ skillName }}</strong> with <strong>{{ target.displayName }}</strong>.
+      </p>
+      <p
+        v-if="target.kind === 'group' && skippedCount > 0"
+        class="text-sm text-muted"
+        data-testid="share-skip-report"
+      >
+        {{ skippedCount }} member{{ skippedCount === 1 ? "" : "s" }} skipped — lack the skill.
+      </p>
+    </template>
+    <template #footer>
+      <UButton v-if="step === 'pick'" color="neutral" variant="ghost" data-testid="share-cancel-btn" label="Cancel" @click="close" />
+      <template v-else-if="step === 'confirm'">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          :disabled="submitting"
+          data-testid="share-back-btn"
+          label="Back"
+          @click="backToPick"
+        />
+        <UButton
+          :loading="submitting"
+          data-testid="share-confirm-btn"
+          :label="submitting ? 'Sharing…' : 'Share'"
+          @click="submit"
+        />
+      </template>
+      <UButton v-else data-testid="share-done-btn" label="Done" @click="close" />
+    </template>
+  </Modal>
 </template>
-
-<style scoped>
-.share-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.share-modal {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--space-4) var(--space-5);
-  min-width: 320px;
-  max-width: 480px;
-  width: 100%;
-  max-height: min(80vh, 560px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  overflow: hidden;
-}
-
-.share-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-  color: var(--text);
-  flex-shrink: 0;
-}
-
-.share-title {
-  flex: 1;
-  font-size: 0.9375rem;
-}
-
-.share-close {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  padding: var(--space-1);
-  display: flex;
-  align-items: center;
-}
-
-.share-divider {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: 0;
-  flex-shrink: 0;
-}
-
-.share-search {
-  padding: 0.4375rem 0.75rem;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  flex-shrink: 0;
-}
-
-.share-loading,
-.share-empty {
-  font-size: 0.875rem;
-  color: var(--text-faint);
-  margin: 0;
-}
-
-.share-target-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow-y: auto;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.target-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: 0.875rem;
-  padding: 0.5rem 0.625rem;
-  cursor: pointer;
-}
-
-.target-row:hover {
-  background: var(--fill-muted);
-}
-
-.badge {
-  font-size: 0.6875rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: 999px;
-  font-weight: 500;
-  flex-shrink: 0;
-}
-
-.badge-muted {
-  background: var(--fill-muted);
-  color: var(--text-muted);
-}
-
-.share-confirm-text {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text);
-}
-
-.share-hint {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-}
-
-.share-error {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--danger);
-}
-
-.share-footer {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
-  flex-shrink: 0;
-}
-
-.btn-cancel {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-
-.btn-cancel:not(:disabled):hover {
-  background: var(--fill-muted);
-}
-
-.btn-share {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--accent);
-  color: var(--text-on-accent);
-  border: 1px solid transparent;
-}
-
-.btn-share:not(:disabled):hover {
-  filter: brightness(1.1);
-}
-
-.btn-cancel:disabled,
-.btn-share:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-</style>

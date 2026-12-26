@@ -1,7 +1,8 @@
 <script setup>
+import PageShell from "../components/ui/PageShell.vue";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
-import Icon from "../components/Icon.vue";
+import ConfirmDialog from "../components/ui/ConfirmDialog.vue";
 import ErrorBanner from "../components/ui/ErrorBanner.vue";
 import RunWorkflowModal from "../components/RunWorkflowModal.vue";
 import PublishWorkflowDialog from "../components/PublishWorkflowDialog.vue";
@@ -226,28 +227,24 @@ defineExpose({ deleteTarget });
 </script>
 
 <template>
-  <div class="view">
-    <header class="view-header">
-      <Icon name="play-circle" :size="20" />
-      <h2 class="view-title">Workflows</h2>
-    </header>
-
+  <PageShell title="Workflows" icon="i-lucide-circle-play">
     <ErrorBanner v-if="error" :message="error" />
-
-    <input
+    <UInput
       v-if="workflows.length > 0"
       v-model="nameFilter"
-      type="text"
-      class="wf-filter-input"
+      icon="i-lucide-search"
+      class="w-full sm:w-64"
       data-testid="workflow-filter-input"
       placeholder="Filter workflows by name…"
       aria-label="Filter workflows by name"
     />
-
-    <div v-if="loading && workflows.length === 0" class="empty" data-testid="loading">
+    <div
+      v-if="loading && workflows.length === 0"
+      class="py-8 text-center text-sm text-muted"
+      data-testid="loading"
+    >
       Loading…
     </div>
-
     <!-- Persistent banner: shared workflows unreachable (authorization service
          down). Own workflows still render below. -->
     <ErrorBanner
@@ -256,437 +253,206 @@ defineExpose({ deleteTarget });
       data-testid="shared-unavailable"
     >
       <template #action>
-        <button class="btn-sm" data-testid="shared-retry" @click="load">Retry</button>
+        <UButton color="neutral" variant="outline" size="sm" data-testid="shared-retry" @click="load">
+          Retry
+        </UButton>
       </template>
     </ErrorBanner>
-
     <!-- Shared section -->
-    <section v-if="sharedWorkflows.length > 0" class="section">
-      <h3 class="section-title">Shared</h3>
-      <ul class="workflow-list">
+    <section v-if="sharedWorkflows.length > 0" class="flex flex-col gap-3">
+      <h3 class="text-sm font-semibold text-highlighted">Shared</h3>
+      <ul class="flex flex-col gap-2">
         <li
           v-for="wf in sharedWorkflows"
           :key="wf.lineageId"
-          class="workflow-card"
-          :class="{ 'workflow-card--greyed': wf.accessState === 'greyed_out' }"
+          class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center rounded-lg border border-default bg-(--bg-elevated)"
+          :class="{ 'workflow-card--greyed opacity-60': wf.accessState === 'greyed_out' }"
           data-testid="workflow-card"
         >
-          <div class="card-body">
-            <div class="card-name">{{ wf.name }}</div>
-            <div class="card-meta">
-              <span class="badge badge-muted">v{{ wf.version }}</span>
-              <span class="badge badge-muted">{{ wf.visibilityKind }}</span>
-              <span v-if="wf.boundAgentId" class="badge badge-muted agent-badge" data-testid="bound-agent">
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-sm font-medium text-highlighted">{{ wf.name }}</div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <UBadge>v{{ wf.version }}</UBadge>
+              <UBadge>{{ wf.visibilityKind }}</UBadge>
+              <UBadge v-if="wf.boundAgentId" class="normal-case" data-testid="bound-agent">
                 agent: {{ agentLabel(wf.boundAgentId) }}
-              </span>
-              <span v-if="wf.accessState === 'greyed_out'" class="missing-req" data-testid="missing-req">
+              </UBadge>
+              <span
+                v-if="wf.accessState === 'greyed_out'"
+                class="text-xs text-warning"
+                data-testid="missing-req"
+              >
                 needs: {{ (wf.missingRequirements ?? []).join(", ") }}
               </span>
-              <span v-if="wf.boundAgentId && wf.boundAgentOk === false" class="missing-req" data-testid="agent-denied">
+              <span
+                v-if="wf.boundAgentId && wf.boundAgentOk === false"
+                class="text-xs text-warning"
+                data-testid="agent-denied"
+              >
                 no access to this workflow's agent
               </span>
             </div>
           </div>
-          <div class="card-actions">
-            <button
-              class="btn-sm btn-accent"
+          <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+            <UButton
+              size="sm"
               :disabled="wf.accessState === 'greyed_out' || (!!wf.boundAgentId && wf.boundAgentOk === false)"
               @click="openRunModal(wf)"
-            >Run</button>
-            <button class="btn-sm" @click="openVersionsModal(wf)">Versions</button>
-            <button class="btn-sm" @click="openForkModal(wf)">Fork</button>
+            >
+              Run
+            </UButton>
+            <UButton color="neutral" variant="outline" size="sm" @click="openVersionsModal(wf)">
+              Versions
+            </UButton>
+            <UButton color="neutral" variant="outline" size="sm" @click="openForkModal(wf)">
+              Fork
+            </UButton>
           </div>
         </li>
       </ul>
     </section>
-
     <!-- Private section -->
-    <section v-if="privateWorkflows.length > 0" class="section">
-      <h3 class="section-title">Private</h3>
-      <ul class="workflow-list">
+    <section v-if="privateWorkflows.length > 0" class="flex flex-col gap-3">
+      <h3 class="text-sm font-semibold text-highlighted">Private</h3>
+      <ul class="flex flex-col gap-2">
         <li
           v-for="wf in privateWorkflows"
           :key="wf.lineageId"
-          class="workflow-card"
-          :class="{ 'workflow-card--greyed': wf.accessState === 'greyed_out' }"
+          class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center rounded-lg border border-default bg-(--bg-elevated)"
+          :class="{ 'workflow-card--greyed opacity-60': wf.accessState === 'greyed_out' }"
           data-testid="workflow-card"
         >
-          <div class="card-body">
-            <div class="card-name">{{ wf.name }}</div>
-            <div class="card-meta">
-              <span class="badge badge-muted">v{{ wf.version }}</span>
-              <span class="badge" :class="wf.visibilityKind === 'shared' ? 'badge-ok' : 'badge-muted'">
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-sm font-medium text-highlighted">{{ wf.name }}</div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <UBadge>v{{ wf.version }}</UBadge>
+              <UBadge :color="wf.visibilityKind === 'shared' ? 'success' : 'neutral'">
                 {{ wf.visibilityKind }}
-              </span>
-              <span v-if="wf.boundAgentId" class="badge badge-muted agent-badge" data-testid="bound-agent">
+              </UBadge>
+              <UBadge v-if="wf.boundAgentId" class="normal-case" data-testid="bound-agent">
                 agent: {{ agentLabel(wf.boundAgentId) }}
-              </span>
-              <span v-if="wf.accessState === 'greyed_out'" class="missing-req" data-testid="missing-req">
+              </UBadge>
+              <span
+                v-if="wf.accessState === 'greyed_out'"
+                class="text-xs text-warning"
+                data-testid="missing-req"
+              >
                 needs: {{ (wf.missingRequirements ?? []).join(", ") }}
               </span>
-              <span v-if="wf.boundAgentId && wf.boundAgentOk === false" class="missing-req" data-testid="agent-denied">
+              <span
+                v-if="wf.boundAgentId && wf.boundAgentOk === false"
+                class="text-xs text-warning"
+                data-testid="agent-denied"
+              >
                 no access to this workflow's agent
               </span>
             </div>
           </div>
-          <div class="card-actions">
-            <button
-              class="btn-sm btn-accent"
+          <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+            <UButton
+              size="sm"
               :disabled="wf.accessState === 'greyed_out' || (!!wf.boundAgentId && wf.boundAgentOk === false)"
               @click="openRunModal(wf)"
-            >Run</button>
-            <button v-if="wf.isOwner" class="btn-sm" @click="openImproveInChat(wf)">Improve</button>
-            <button class="btn-sm" @click="openPublishDialog(wf)">Publish</button>
-            <button class="btn-sm" @click="openVersionsModal(wf)">Versions</button>
-            <button class="btn-sm" @click="openForkModal(wf)">Fork</button>
-            <button class="btn-sm btn-danger" data-testid="btn-delete" @click="openDeleteConfirm(wf)">Delete</button>
+            >
+              Run
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              v-if="wf.isOwner"
+              @click="openImproveInChat(wf)"
+            >
+              Improve
+            </UButton>
+            <UButton color="neutral" variant="outline" size="sm" @click="openPublishDialog(wf)">
+              Publish
+            </UButton>
+            <UButton color="neutral" variant="outline" size="sm" @click="openVersionsModal(wf)">
+              Versions
+            </UButton>
+            <UButton color="neutral" variant="outline" size="sm" @click="openForkModal(wf)">
+              Fork
+            </UButton>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              data-testid="btn-delete"
+              @click="openDeleteConfirm(wf)"
+            >
+              Delete
+            </UButton>
           </div>
         </li>
       </ul>
     </section>
-
     <div
       v-if="workflows.length === 0 && !error && !loading"
-      class="empty"
+      class="py-8 text-center text-sm text-muted"
       data-testid="empty-state"
     >
       No workflows yet. Ask the agent to run a task and save it as a workflow.
     </div>
-
-    <button
+    <UButton
+      color="neutral"
+      variant="outline"
+      size="sm"
       v-if="nextCursor"
-      class="btn-sm load-more"
       data-testid="load-more"
       :disabled="loading"
       @click="loadMore"
-    >{{ loading ? "Loading…" : "Load more" }}</button>
-
+    >
+      {{ loading ? "Loading…" : "Load more" }}
+    </UButton>
     <div
       v-if="workflows.length > 0 && sharedWorkflows.length === 0 && privateWorkflows.length === 0 && !error"
-      class="empty"
+      class="py-8 text-center text-sm text-muted"
       data-testid="no-matches"
     >
       No workflows match "{{ nameFilter }}".
     </div>
-
-    <RunWorkflowModal
-      :workflow="runModalWorkflow"
-      :visible="runModalVisible"
-      @close="closeRunModal"
-    />
-
+    <RunWorkflowModal :workflow="runModalWorkflow" :visible="runModalVisible" @close="closeRunModal" />
     <PublishWorkflowDialog
       :workflow="publishWorkflow"
       :visible="publishVisible"
       @close="closePublishDialog"
       @published="load"
     />
-
     <VersionSwitcherModal
       :workflow="versionsModalWorkflow"
       :visible="versionsModalVisible"
       @close="closeVersionsModal"
       @changed="load"
     />
-
     <ForkWorkflowModal
       :workflow="forkModalWorkflow"
       :visible="forkModalVisible"
       @close="closeForkModal"
       @forked="load"
     />
-
-    <!-- Delete confirmation -->
-    <div v-if="deleteTarget" class="del-backdrop" data-testid="delete-confirm">
-      <div class="del-modal" role="dialog" aria-modal="true" aria-labelledby="del-title">
-        <header class="del-header">
-          <Icon name="trash" :size="16" />
-          <span id="del-title" class="del-title">Delete workflow</span>
-        </header>
-        <p class="del-body">
+    <ConfirmDialog
+      :open="!!deleteTarget"
+      title="Delete workflow"
+      :pending="deletePending"
+      confirm-testid="btn-delete-confirm"
+      data-testid="delete-confirm"
+      @confirm="confirmDelete"
+      @close="closeDeleteConfirm"
+    >
+      <template v-if="deleteTarget">
+        <p class="text-sm">
           Delete <strong>{{ deleteTarget.name }}</strong>? This removes every version and cannot be undone.
         </p>
-        <p v-if="deleteTarget.visibilityKind === 'shared'" class="del-warn" data-testid="delete-shared-warn">
-          This workflow is shared — deleting it removes it for everyone in its groups.
-        </p>
-        <footer class="del-footer">
-          <button class="btn-cancel" :disabled="deletePending" @click="closeDeleteConfirm">Cancel</button>
-          <button
-            class="btn-danger-solid"
-            :disabled="deletePending"
-            data-testid="btn-delete-confirm"
-            @click="confirmDelete"
-          >{{ deletePending ? "Deleting…" : "Delete" }}</button>
-        </footer>
-      </div>
-    </div>
-  </div>
+        <UAlert
+          v-if="deleteTarget.visibilityKind === 'shared'"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          data-testid="delete-shared-warn"
+          description="This workflow is shared — deleting it removes it for everyone in its groups."
+        />
+      </template>
+    </ConfirmDialog>
+  </PageShell>
 </template>
-
-<style scoped>
-.view {
-  padding: 2rem;
-  max-width: 800px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.view-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--text);
-}
-
-.view-title {
-  font-family: var(--font-sans);
-  font-size: 1.25rem;
-  font-weight: 500;
-  margin: 0;
-}
-
-.wf-filter-input {
-  padding: 0.4375rem 0.75rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.section-title {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin: 0;
-}
-
-.workflow-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.workflow-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-  padding: 0.875rem 1rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-/* greyed-out: visually muted, Run button disabled */
-.workflow-card--greyed {
-  opacity: 0.55;
-}
-
-.card-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.card-name {
-  font-size: 0.9375rem;
-  color: var(--text);
-}
-
-.card-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.missing-req {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  font-style: italic;
-}
-
-.badge {
-  font-size: 0.6875rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: 999px;
-  font-weight: 500;
-}
-
-.badge-ok {
-  background: var(--fill-accent);
-  color: var(--ok);
-}
-
-.badge-muted {
-  background: var(--fill-muted);
-  color: var(--text-muted);
-}
-
-.card-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-}
-
-.btn-sm {
-  padding: 0.25rem 0.625rem;
-  font-size: 0.8125rem;
-  font-family: var(--font-sans);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.btn-sm:not(:disabled):hover {
-  background: var(--fill-muted);
-  color: var(--text);
-}
-
-.btn-sm:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.btn-sm.btn-accent {
-  background: var(--accent);
-  border-color: transparent;
-  color: var(--text-on-accent);
-}
-
-.btn-sm.btn-accent:not(:disabled):hover {
-  background: var(--accent-hover);
-}
-
-.btn-sm.btn-danger {
-  color: var(--danger);
-}
-
-.btn-sm.btn-danger:not(:disabled):hover {
-  background: var(--fill-danger);
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
-.empty {
-  color: var(--text-faint);
-  font-size: 0.875rem;
-}
-
-.load-more {
-  align-self: center;
-}
-
-/* ── Delete confirmation modal ──────────────────────────────────────────────── */
-.del-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.del-modal {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--space-4) var(--space-5);
-  min-width: 320px;
-  max-width: 420px;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.del-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-  color: var(--text);
-}
-
-.del-title {
-  font-size: 0.9375rem;
-}
-
-.del-body {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text);
-}
-
-.del-warn {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--danger);
-}
-
-.del-footer {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-  margin-top: var(--space-2);
-}
-
-.btn-cancel {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-
-.btn-cancel:not(:disabled):hover {
-  background: var(--fill-muted);
-}
-
-.btn-danger-solid {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--danger);
-  color: var(--text-on-status);
-  border: 1px solid transparent;
-}
-
-.btn-danger-solid:not(:disabled):hover {
-  filter: brightness(1.1);
-}
-
-.btn-danger-solid:disabled,
-.btn-cancel:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-</style>

@@ -1,0 +1,98 @@
+@import "tailwindcss" source("../");
+@import "@nuxt/ui";
+@import "./tokens.css";
+
+@source not "../tests";
+
+/* Tailwind theme: the self-hosted fonts and the brand yellow. */
+@theme static {
+  --font-sans: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-brand-50: #fffbe6;
+  --color-brand-100: #fff4bf;
+  --color-brand-200: #ffea8a;
+  --color-brand-300: #ffe04d;
+  --color-brand-400: #ffcc00;
+  --color-brand-500: #e6b800;
+  --color-brand-600: #b38f00;
+  --color-brand-700: #7d6400;
+  --color-brand-800: #5c4a00;
+  --color-brand-900: #3d3100;
+  --color-brand-950: #211a00;
+}
+
+/* Nuxt UI's semantic variables, taken from the design tokens. Unlayered, so
+   they win over Nuxt UI's own defaults in both color modes. */
+:root,
+:root.dark,
+:root.light {
+  --ui-radius: 0.3125rem;
+
+  --ui-bg: var(--bg);
+  --ui-bg-muted: var(--bg-sidebar);
+  --ui-bg-elevated: var(--bg-hover);
+  --ui-bg-accented: var(--bg-active);
+  --ui-bg-inverted: var(--text);
+
+  --ui-text: var(--text);
+  --ui-text-highlighted: var(--text);
+  --ui-text-toned: color-mix(in srgb, var(--text) 80%, var(--text-muted));
+  --ui-text-muted: var(--text-muted);
+  --ui-text-dimmed: var(--text-faint);
+  --ui-text-inverted: var(--text-on-status);
+
+  --ui-border: var(--border);
+  --ui-border-muted: var(--border);
+  --ui-border-accented: color-mix(in srgb, var(--border) 80%, var(--text));
+  --ui-border-inverted: var(--text);
+
+  /* The accent as text, rings and tints. As a fill it is --accent: see the
+     solid variants in theme/ui.js. */
+  --ui-primary: var(--accent-text);
+  --ui-success: var(--ok);
+  --ui-error: var(--danger);
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Links in running text; components bring their own classes. */
+  p a,
+  .markdown-message a {
+    color: var(--accent-text);
+  }
+  p a:hover,
+  .markdown-message a:hover {
+    text-decoration: underline;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* ── minimal auto-hiding scrollbars ──
+   The track is always transparent; the thumb is invisible at rest and appears
+   only while the element is actively scrolled (the `v-autoscroll` directive
+   adds `.is-scrolling`) or on hover, then fades back out. Pair the class with
+   the directive: class="scroll-min" v-autoscroll. */
+.scroll-min {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.scroll-min.is-scrolling,
+.scroll-min:hover {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}

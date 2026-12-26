@@ -16,6 +16,7 @@ vi.mock("../api/admin.js", () => ({
 import WebSearchConfig from "../views/admin/WebSearchConfig.vue";
 import * as adminApi from "../api/admin.js";
 import { useToast } from "../components/ui/useToast.js";
+import { selectOptions, selectValue } from "./ui.js";
 
 function makeRouter() {
   return createRouter({
@@ -59,10 +60,9 @@ describe("WebSearchConfig.vue", () => {
     useUserStore().setFromProfile({ email: "admin@example.com", sub: "admin@example.com" });
     vi.clearAllMocks();
     const { toasts } = useToast();
-    toasts.splice(0);
+    toasts.value = [];
   });
   afterEach(() => {
-    document.body.innerHTML = "";
     vi.restoreAllMocks();
   });
 
@@ -71,7 +71,7 @@ describe("WebSearchConfig.vue", () => {
     await mountView();
 
     expect(adminApi.getWebSearchConfig).toHaveBeenCalledTimes(1);
-    expect(q("websearch-engine").value).toBe("brave");
+    expect(selectValue("websearch-engine")).toBe("brave");
     expect(q("websearch-max-results").value).toBe("5");
     // The key is never pre-filled — hasKey only drives the placeholder.
     expect(q("websearch-api-key").value).toBe("");
@@ -82,7 +82,7 @@ describe("WebSearchConfig.vue", () => {
     adminApi.getWebSearchConfig.mockResolvedValue({ config: CONFIGURED });
     await mountView();
 
-    const values = Array.from(q("websearch-engine").options).map((o) => o.value);
+    const values = selectOptions("websearch-engine").map((o) => o.value);
     expect(values).toEqual(["brave", "exa", "tavily"]);
   });
 

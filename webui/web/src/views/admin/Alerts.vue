@@ -1,9 +1,8 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import { listAlerts } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -28,8 +27,8 @@ async function load() {
 
 onMounted(load);
 
-function severityClass(s) {
-  return { critical: "s-crit", warning: "s-warn", info: "s-info" }[String(s).toLowerCase()] ?? "s-info";
+function severityColor(s) {
+  return { critical: "error", warning: "warning", info: "info" }[String(s).toLowerCase()] ?? "info";
 }
 
 function fmtTime(t) {
@@ -53,19 +52,13 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="audit" class="view-icon" />
-      <h1>Alerts</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Alerts" icon="i-lucide-scroll-text">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="audit"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
       <DataTable
         :columns="TABLE_COLS"
@@ -74,32 +67,19 @@ const TABLE_COLS = [
         empty-text="No alerts. Alerting rules fire only when configured (escalation, unusual actor/host, off-hours destructive, deny-rate)."
         :row-attrs="{ 'data-testid': 'alert-row' }"
       >
-        <template #row="{ row }">
-          <td class="mono muted">{{ fmtTime(row.firedAt) }}</td>
-          <td class="mono">{{ row.rule }}</td>
-          <td><span class="badge" :class="severityClass(row.severity)">{{ row.severity }}</span></td>
-          <td class="muted detail">{{ fmtSummary(row.summary) }}</td>
+        <template #firedAt="{ row }">
+          <div class="font-mono text-xs wrap-break-word text-muted">{{ fmtTime(row.firedAt) }}</div>
+        </template>
+        <template #rule="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.rule }}</div>
+        </template>
+        <template #severity="{ row }">
+          <UBadge :color="severityColor(row.severity)">{{ row.severity }}</UBadge>
+        </template>
+        <template #summary="{ row }">
+          <div class="text-muted break-words">{{ fmtSummary(row.summary) }}</div>
         </template>
       </DataTable>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 1000px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.muted { color: var(--text-muted); font-size: 13px; }
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.detail { word-break: break-word; }
-
-.badge {
-  border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: 12px; border: 1px solid transparent;
-}
-.s-crit { background: var(--fill-danger); color: var(--danger); border-color: var(--danger); }
-.s-warn { background: var(--fill-accent); color: var(--accent-text); border-color: var(--accent-text); }
-.s-info { background: var(--fill-muted); color: var(--text-muted); border-color: var(--border); }
-</style>

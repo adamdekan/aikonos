@@ -1,27 +1,29 @@
 import { createRouter, createWebHistory } from "vue-router";
 import Home from "./views/Home.vue";
-const Chat = () => import("./views/Chat.vue");
-import Files from "./views/Files.vue";
-import Connections from "./views/Connections.vue";
 import ConnectCallback from "./views/ConnectCallback.vue";
 import AuthCallback from "./views/AuthCallback.vue";
-import Schedules from "./views/Schedules.vue";
-import Inbox from "./views/Inbox.vue";
-import Workflows from "./views/Workflows.vue";
-import PersonalSkills from "./views/Skills.vue";
-import AccessControl from "./views/admin/AccessControl.vue";
-import Mcp from "./views/admin/Mcp.vue";
-import Runs from "./views/admin/Runs.vue";
-import Settings from "./views/admin/Settings.vue";
-import PolicyTabs from "./views/admin/PolicyTabs.vue";
-import Agents from "./views/admin/Agents.vue";
-import Providers from "./views/admin/Providers.vue";
-import Provisioning from "./views/admin/Provisioning.vue";
-import Skills from "./views/admin/Skills.vue";
-import SkillBundles from "./views/admin/SkillBundles.vue";
 import { getUser, login } from "./auth/oidc.js";
 import { useUserStore } from "./store/user.js";
 import { refreshAdminStatus } from "./api/adminStatus.js";
+
+// Every view but the landing page and the sign-in callbacks loads on demand.
+const Chat = () => import("./views/Chat.vue");
+const Files = () => import("./views/Files.vue");
+const Connections = () => import("./views/Connections.vue");
+const Schedules = () => import("./views/Schedules.vue");
+const Inbox = () => import("./views/Inbox.vue");
+const Workflows = () => import("./views/Workflows.vue");
+const PersonalSkills = () => import("./views/Skills.vue");
+const AccessControl = () => import("./views/admin/AccessControl.vue");
+const Mcp = () => import("./views/admin/Mcp.vue");
+const Runs = () => import("./views/admin/Runs.vue");
+const Settings = () => import("./views/admin/Settings.vue");
+const PolicyTabs = () => import("./views/admin/PolicyTabs.vue");
+const Agents = () => import("./views/admin/Agents.vue");
+const Providers = () => import("./views/admin/Providers.vue");
+const Provisioning = () => import("./views/admin/Provisioning.vue");
+const Skills = () => import("./views/admin/Skills.vue");
+const SkillBundles = () => import("./views/admin/SkillBundles.vue");
 
 export const routes = [
   // Public — no auth required; handles the Keycloak redirect.
@@ -112,5 +114,14 @@ export async function authGuard(to) {
 }
 
 router.beforeEach(authGuard);
+
+// A tab opened before a deployment asks for view files the new build no longer
+// has. Load the page afresh. Not on the first navigation: that page is fresh,
+// so reloading could only loop.
+export function reloadOnMissingView(err, to, from, assign = (url) => window.location.assign(url)) {
+  const missing = /dynamically imported module|importing a module script|unable to preload css/i.test(err?.message ?? "");
+  if (missing && from.matched.length > 0) assign(to.fullPath);
+}
+router.onError((err, to, from) => reloadOnMissingView(err, to, from));
 
 export default router;

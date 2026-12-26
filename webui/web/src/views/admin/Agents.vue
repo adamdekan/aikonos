@@ -1,4 +1,6 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, computed, nextTick, watch, onMounted } from "vue";
 import {
   listAgents,
@@ -23,16 +25,12 @@ import {
 } from "../../api/admin.js";
 import { getAgentSoul, setAgentSoul } from "../../api/agents.js";
 import { subjectRef } from "../../sections.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import Modal from "../../components/ui/Modal.vue";
 import FormField from "../../components/ui/FormField.vue";
-import Spinner from "../../components/ui/Spinner.vue";
 import { useToast } from "../../components/ui/useToast.js";
 import FormSection from "./FormSection.vue";
 import CheckList from "./CheckList.vue";
-import ToggleSwitch from "../../components/ui/ToggleSwitch.vue";
 import ByteCounter from "./ByteCounter.vue";
 
 const { push: toast } = useToast();
@@ -89,7 +87,12 @@ const pubKeyKid     = ref("");   // optional; default is the JWK kid or thumbpri
 const pubKeyTtlDays = ref(90);
 
 // autofocus ref
+function copyKey() {
+  navigator.clipboard?.writeText(newRawKey.value);
+}
+
 const nameInputRef  = ref(null);
+const STATUS_COLOR  = { active: "success", staged: "info", suspended: "warning", retired: "neutral" };
 
 // section id 4 = AGENT_RELATION (mirrors sections.js id for agents)
 const AGENT_RELATION = 4;
@@ -146,6 +149,21 @@ const orphanPair = computed(() => {
   if (modelGroups.value.some(g => g.models.some(m => m.pair === pair))) return null;
   return { pair, ...splitModelPair(pair) };
 });
+
+// Grouped options for the model select; an agent may still hold a model that no
+// provider offers any more.
+const modelItems = computed(() => [
+  [
+    { label: "— inherit default —", value: "" },
+    ...(orphanPair.value
+      ? [{ label: `${orphanPair.value.modelId} (no longer offered)`, value: orphanPair.value.pair }]
+      : []),
+  ],
+  ...modelGroups.value.map((g) => [
+    { type: "label", label: g.providerName },
+    ...g.models.map((m) => ({ label: m.id, value: m.pair })),
+  ]),
+]);
 
 // With the provider carried by the selection, a model can no longer be paired
 // with a provider that does not offer it. The only remaining way to hold an
@@ -259,7 +277,7 @@ async function openEdit(agent) {
 
 // Autofocus the name input when modal opens
 watch(showModal, (val) => {
-  if (val) nextTick(() => nameInputRef.value?.focus());
+  if (val) nextTick(() => nameInputRef.value?.inputRef?.focus());
 });
 
 function closeModal() {
@@ -617,34 +635,50 @@ async function exportInventory(format) {
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="bot" class="view-icon" />
-      <h1>Agents</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Agents" icon="i-lucide-bot">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="admin"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
-      <div class="toolbar">
-        <button class="btn-primary" data-testid="agent-create-btn" @click="openCreate">
-          <Icon name="plus" /> New Agent
-        </button>
-        <button class="btn-secondary-sm" data-testid="agent-inventory-export-json" title="Export agent inventory as JSON" @click="exportInventory('json')">
-          <Icon name="download" :size="14" /> Export inventory (JSON)
-        </button>
-        <button class="btn-secondary-sm" data-testid="agent-inventory-export-csv" title="Export agent inventory as CSV" @click="exportInventory('csv')">
-          <Icon name="download" :size="14" /> Export inventory (CSV)
-        </button>
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton icon="i-lucide-plus" data-testid="agent-create-btn" @click="openCreate">
+          New Agent
+        </UButton>
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-download"
+          data-testid="agent-inventory-export-json"
+          title="Export agent inventory as JSON"
+          @click="exportInventory('json')"
+        >
+          Export inventory (JSON)
+        </UButton>
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-download"
+          data-testid="agent-inventory-export-csv"
+          title="Export agent inventory as CSV"
+          @click="exportInventory('csv')"
+        >
+          Export inventory (CSV)
+        </UButton>
       </div>
-
       <DataTable
         :columns="TABLE_COLS"
         :rows="agents"
@@ -652,123 +686,170 @@ async function exportInventory(format) {
         empty-text="No agents yet."
         :row-attrs="{ 'data-testid': 'agent-row' }"
       >
-        <template #row="{ row }">
-          <td class="mono">
+        <template #name="{ row }">
+          <div class="font-mono text-xs wrap-break-word">
             {{ row.name }}
-            <span
+            <UBadge
               v-if="row.status"
-              :class="['badge', `badge-status-${row.status}`]"
+              :color="STATUS_COLOR[row.status] ?? 'neutral'"
               :data-testid="`agent-status-${row.id}`"
               :title="row.statusReason || ''"
-            >{{ row.status }}</span>
-          </td>
-          <td class="muted">{{ row.llm_model || row.llmModel || "default" }}</td>
-          <td>
-            <span class="badge">{{ row.approval_mode || row.approvalMode || "needs_approval" }}</span>
-            <span v-if="row.gatewayEnabled || row.gateway_enabled" class="badge badge-ext" data-testid="gateway-enabled-badge">ext</span>
-            <span
-              v-if="row.isDefault"
-              class="badge"
-              :data-testid="`agent-default-${row.id}`"
-              title="Runs chats and schedules that pick no agent, with each user's own skills. Cannot be deleted."
-            >default</span>
-            <span
-              v-if="row.orphaned"
-              class="badge badge-orphan"
-              :data-testid="`agent-orphaned-${row.id}`"
-              title="No owner, or every owner is blocked. Add an owner under Access control → Agents."
-            >orphaned</span>
-            <div
-              v-if="row.sessionsRevokedAt"
-              class="muted small"
-              :data-testid="`agent-sessions-revoked-${row.id}`"
-            >sessions revoked {{ fmtDate(row.sessionsRevokedAt) }}</div>
-          </td>
-          <td>{{ (row.skills ?? []).length }}</td>
-          <td>{{ (row.mcp_servers ?? row.mcpServers ?? []).length }}</td>
-          <td>{{ assignedTo(row).length }}</td>
-          <td class="right actions">
-            <button
+            >
+              {{ row.status }}
+            </UBadge>
+          </div>
+        </template>
+        <template #llm_model="{ row }">
+          <div class="text-muted">{{ row.llm_model || row.llmModel || "default" }}</div>
+        </template>
+        <template #approval_mode="{ row }">
+          <UBadge>{{ row.approval_mode || row.approvalMode || "needs_approval" }}</UBadge>
+          <UBadge
+            v-if="row.gatewayEnabled || row.gateway_enabled"
+            color="info"
+            data-testid="gateway-enabled-badge"
+          >
+            ext
+          </UBadge>
+          <UBadge
+            v-if="row.isDefault"
+            :data-testid="`agent-default-${row.id}`"
+            title="Runs chats and schedules that pick no agent, with each user's own skills. Cannot be deleted."
+          >
+            default
+          </UBadge>
+          <UBadge
+            v-if="row.orphaned"
+            color="warning"
+            :data-testid="`agent-orphaned-${row.id}`"
+            title="No owner, or every owner is blocked. Add an owner under Access control → Agents."
+          >
+            orphaned
+          </UBadge>
+          <div
+            v-if="row.sessionsRevokedAt"
+            class="text-muted text-xs"
+            :data-testid="`agent-sessions-revoked-${row.id}`"
+          >
+            sessions revoked {{ fmtDate(row.sessionsRevokedAt) }}
+          </div>
+        </template>
+        <template #_skills="{ row }">{{ (row.skills ?? []).length }}</template>
+        <template #_mcp="{ row }">{{ (row.mcp_servers ?? row.mcpServers ?? []).length }}</template>
+        <template #_assigned="{ row }">{{ assignedTo(row).length }}</template>
+        <template #_actions="{ row }">
+          <div class="flex justify-end flex-wrap items-center gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :data-testid="`agent-edit-${row.id}`"
-              class="btn-secondary-sm"
               @click="openEdit(row)"
             >
               Edit
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :data-testid="`agent-revoke-sessions-${row.id}`"
-              class="btn-secondary-sm"
               @click="askRevokeSessions(row)"
             >
               Revoke sessions
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               v-if="row.status === 'staged' || row.status === 'suspended'"
               :data-testid="`agent-activate-${row.id}`"
-              class="btn-secondary-sm"
               @click="activate(row)"
             >
               Activate
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
               v-if="row.status === 'active'"
               :data-testid="`agent-suspend-${row.id}`"
-              class="btn-danger-sm"
               @click="askStatus(row, 'suspended')"
             >
               Suspend
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               v-if="row.status && row.status !== 'retired' && !row.isDefault"
               :data-testid="`agent-retire-${row.id}`"
-              class="btn-secondary-sm"
               @click="askStatus(row, 'retired')"
             >
               Retire
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               v-if="!row.isDefault"
               :data-testid="`agent-delete-${row.id}`"
-              class="btn-danger-sm"
               data-testid-base="agent-delete-btn"
               @click="remove(row)"
             >
-              <Icon name="trash" /> Delete
-            </button>
-          </td>
+              Delete
+            </UButton>
+          </div>
         </template>
       </DataTable>
     </template>
-
     <!-- AG-06: revoke-all reason dialog -->
     <Modal :open="!!revokeTarget" title="Revoke all agent sessions" @close="revokeTarget = null">
       <template v-if="revokeTarget">
-        <p class="muted">
-          {{ revokeTarget.name }}: running tasks stop at their next tool call, existing API
-          keys stop working (mint new ones) and existing schedules are parked (recreate
-          them to resume).
+        <p class="text-muted">
+          {{ revokeTarget.name }}: running tasks stop at their next tool call, existing API keys stop working
+          (mint new ones) and existing schedules are parked (recreate them to resume).
         </p>
         <FormField label="Reason (recorded in the audit log)">
-          <textarea
+          <UTextarea
+            class="w-full"
             v-model="revokeReason"
-            rows="3"
+            :rows="3"
             maxlength="500"
             data-testid="agent-revoke-reason"
-          ></textarea>
+          ></UTextarea>
         </FormField>
-        <div v-if="revokeError" class="banner-err" data-testid="agent-revoke-error">{{ revokeError }}</div>
+        <UAlert
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          v-if="revokeError"
+          data-testid="agent-revoke-error"
+        >
+          <template #description>{{ revokeError }}</template>
+        </UAlert>
       </template>
       <template #footer>
-        <button class="btn-ghost" data-testid="agent-revoke-cancel" @click="revokeTarget = null">Cancel</button>
-        <button
-          class="btn-danger-sm"
+        <UButton
+          color="neutral"
+          variant="ghost"
+          data-testid="agent-revoke-cancel"
+          @click="revokeTarget = null"
+        >
+          Cancel
+        </UButton>
+        <UButton
+          color="error"
+          variant="soft"
+          size="sm"
           data-testid="agent-revoke-confirm"
           :disabled="revoking || !revokeReason.trim()"
           @click="confirmRevokeSessions"
-        >Revoke sessions</button>
+        >
+          Revoke sessions
+        </UButton>
       </template>
     </Modal>
-
     <!-- AG-03: suspend / retire reason dialog -->
     <Modal
       :open="!!statusTarget"
@@ -776,35 +857,54 @@ async function exportInventory(format) {
       @close="statusTarget = null"
     >
       <template v-if="statusTarget">
-        <p class="muted" v-if="statusTarget.to === 'retired'">
-          {{ statusTarget.agent.name }} stops for good: it cannot run or be activated again,
-          and its schedules are parked.
+        <p class="text-muted" v-if="statusTarget.to === 'retired'">
+          {{ statusTarget.agent.name }} stops for good: it cannot run or be activated again, and its schedules
+          are parked.
         </p>
-        <p class="muted" v-else>
-          {{ statusTarget.agent.name }}: running tasks stop at their next tool call; new chats,
-          API key calls and scheduled runs are refused until you activate it again.
+        <p class="text-muted" v-else>
+          {{ statusTarget.agent.name }}: running tasks stop at their next tool call; new chats, API key calls
+          and scheduled runs are refused until you activate it again.
         </p>
         <FormField label="Reason (recorded in the audit log)">
-          <textarea
+          <UTextarea
+            class="w-full"
             v-model="statusReason"
-            rows="3"
+            :rows="3"
             maxlength="500"
             data-testid="agent-status-reason"
-          ></textarea>
+          ></UTextarea>
         </FormField>
-        <div v-if="statusError" class="banner-err" data-testid="agent-status-error">{{ statusError }}</div>
+        <UAlert
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          v-if="statusError"
+          data-testid="agent-status-error"
+        >
+          <template #description>{{ statusError }}</template>
+        </UAlert>
       </template>
       <template #footer>
-        <button class="btn-ghost" data-testid="agent-status-cancel" @click="statusTarget = null">Cancel</button>
-        <button
-          class="btn-danger-sm"
+        <UButton
+          color="neutral"
+          variant="ghost"
+          data-testid="agent-status-cancel"
+          @click="statusTarget = null"
+        >
+          Cancel
+        </UButton>
+        <UButton
+          color="error"
+          variant="soft"
+          size="sm"
           data-testid="agent-status-confirm"
           :disabled="statusSaving || !statusReason.trim()"
           @click="confirmStatus"
-        >{{ statusTarget?.to === 'retired' ? 'Retire' : 'Suspend' }}</button>
+        >
+          {{ statusTarget?.to === "retired" ? "Retire" : "Suspend" }}
+        </UButton>
       </template>
     </Modal>
-
     <!-- Create / Edit modal -->
     <Modal
       :open="showModal"
@@ -812,21 +912,23 @@ async function exportInventory(format) {
       :title="editId ? 'Edit Agent' : 'New Agent'"
       @close="closeModal"
     >
-      <div data-testid="agent-modal" class="agent-modal-body">
-
+      <div data-testid="agent-modal" class="flex flex-col gap-6">
         <!-- General formError banner (non-name errors shown here) -->
-        <div
+        <UAlert
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
           v-if="formError && formError !== 'Name is required.'"
-          class="banner-err banner-err--modal"
           role="alert"
         >
-          {{ formError }}
-        </div>
-
+          <template #description>
+            {{ formError }}
+          </template>
+        </UAlert>
         <!-- ── Section 1: Identity ── -->
-        <FormSection title="Identity" icon="bot">
+        <FormSection title="Identity" icon="i-lucide-bot">
           <FormField label="Name" :error="nameError" :required="true">
-            <input
+            <UInput
               ref="nameInputRef"
               v-model="fName"
               placeholder="My Agent"
@@ -834,44 +936,19 @@ async function exportInventory(format) {
               aria-required="true"
             />
           </FormField>
-
           <FormField
             label="Model"
             hint="Grouped by the provider that serves it — choosing a model also pins its provider. Leave blank to inherit the tenant default."
           >
-            <select v-model="fModelPair" data-testid="agent-model">
-              <option value="">— inherit default —</option>
-              <option v-if="orphanPair" :value="orphanPair.pair">
-                {{ orphanPair.modelId }} (no longer offered)
-              </option>
-              <optgroup
-                v-for="g in modelGroups"
-                :key="g.providerId"
-                :label="g.providerName"
-              >
-                <option
-                  v-for="m in g.models"
-                  :key="m.pair"
-                  :value="m.pair"
-                >
-                  {{ m.id }}
-                </option>
-              </optgroup>
-            </select>
-            <p
-              v-if="modelWarning"
-              class="muted small model-warning"
-              data-testid="agent-model-warning"
-            >
+            <SelectField v-model="fModelPair" data-testid="agent-model" class="w-full" :items="modelItems" />
+            <p v-if="modelWarning" class="text-muted text-xs mt-1" data-testid="agent-model-warning">
               {{ modelWarning }}
             </p>
           </FormField>
         </FormSection>
-
         <!-- ── Section 2: Capabilities ── -->
-
-        <FormSection title="Capabilities" icon="tool">
-          <FormField label="Skills">
+        <FormSection title="Capabilities" icon="i-lucide-wrench">
+          <FormField group label="Skills">
             <CheckList
               :items="skillItems"
               :selected="fSkills"
@@ -881,8 +958,7 @@ async function exportInventory(format) {
               @toggle="toggleSkill"
             />
           </FormField>
-
-          <FormField label="MCP servers">
+          <FormField group label="MCP servers">
             <CheckList
               :items="mcpItems"
               :selected="fMcpServers"
@@ -892,20 +968,22 @@ async function exportInventory(format) {
               @toggle="toggleMcp"
             />
           </FormField>
-
           <FormField
+            group
             v-for="connId in fMcpServers"
             :key="connId"
             :label="`Tools on ${mcpConnName(connId)}`"
           >
-            <button
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               type="button"
-              class="btn-secondary-sm"
               :data-testid="`mcp-preset-readonly-${connId}`"
               @click="applyReadOnlyPreset(connId)"
             >
               Read-only preset
-            </button>
+            </UButton>
             <CheckList
               :items="mcpToolItems(connId)"
               :selected="fMcpTools"
@@ -916,429 +994,282 @@ async function exportInventory(format) {
             />
           </FormField>
         </FormSection>
-
         <!-- ── Section 3: Behavior ── -->
-        <FormSection title="Behavior" icon="settings">
+        <FormSection title="Behavior" icon="i-lucide-sliders-horizontal">
           <FormField label="Approval mode">
-            <select v-model="fApproval" data-testid="agent-approval">
-              <option value="needs_approval">needs_approval</option>
-              <option value="auto">auto</option>
-            </select>
+            <SelectField
+              v-model="fApproval"
+              data-testid="agent-approval"
+              :items="[
+                { label: 'needs_approval', value: 'needs_approval' },
+                { label: 'auto', value: 'auto' },
+              ]"
+              class="w-full sm:w-56"
+            />
           </FormField>
-
           <FormField label="External API access">
-            <label class="checkbox-item">
-              <ToggleSwitch
-                v-model="fGatewayEnabled"
-                data-testid="agent-gateway-enabled"
-                aria-label="Allow invocation via external :8090 surface"
-              />
-              Allow invocation via external :8090 surface (gateway_enabled)
-            </label>
+            <USwitch
+              label="Allow invocation via external :8090 surface (gateway_enabled)"
+              v-model="fGatewayEnabled"
+              data-testid="agent-gateway-enabled"
+              aria-label="Allow invocation via external :8090 surface"
+            />
           </FormField>
-
           <FormField label="Service agent">
-            <label class="checkbox-item">
-              <ToggleSwitch
-                v-model="fServiceAgent"
-                data-testid="agent-service-agent"
-                aria-label="Service agent (external keys without a user)"
-              />
-              Service agent (external keys without a user)
-            </label>
+            <USwitch
+              label="Service agent (external keys without a user)"
+              v-model="fServiceAgent"
+              data-testid="agent-service-agent"
+              aria-label="Service agent (external keys without a user)"
+            />
           </FormField>
-
           <FormField
             label="Personality"
             :error="soulBytes > 4096 ? `Exceeds 4096 bytes (${soulBytes})` : ''"
           >
-            <textarea
+            <UTextarea
+              class="w-full"
               v-model="fSoul"
               data-testid="agent-soul"
-              rows="8"
-              style="font-family: var(--font-mono); resize: vertical;"
+              :rows="8"
+              :ui="{ base: 'font-mono' }"
               placeholder="Optional freeform personality / system-prompt appendix (markdown)."
             />
             <ByteCounter :value="soulBytes" :max="4096" />
           </FormField>
         </FormSection>
-
         <!-- ── Section 4: Access (edit only) ── -->
-        <FormSection v-if="editId" title="Access" icon="users">
+        <FormSection v-if="editId" title="Access" icon="i-lucide-users">
           <FormField label="Assign to (user:email or group:name)">
-            <div class="assign-row">
-              <input
+            <div class="flex gap-2">
+              <UInput
                 v-model="assignSubject"
                 placeholder="user:alice@example.com"
                 data-testid="assign-subject"
               />
-              <button
-                class="btn-secondary-sm"
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
                 data-testid="assign-btn"
-                @click="assign(agents.find(a => a.id === editId))"
+                @click="assign(agents.find((a) => a.id === editId))"
               >
                 Assign
-              </button>
+              </UButton>
             </div>
-            <div v-if="assignError" class="field-error">{{ assignError }}</div>
+            <div v-if="assignError" class="text-sm text-error">{{ assignError }}</div>
           </FormField>
-
-          <div class="assignments">
+          <div class="flex flex-col gap-1">
             <div
-              v-for="subj in assignedTo(agents.find(a => a.id === editId) ?? {})"
+              v-for="subj in assignedTo(agents.find((a) => a.id === editId) ?? {})"
               :key="subj"
-              class="assignment-row"
+              class="flex items-center justify-between gap-2"
             >
-              <span class="mono">{{ subj }}</span>
-              <button
-                class="btn-danger-sm"
+              <span class="font-mono text-xs break-all">{{ subj }}</span>
+              <UButton
+                color="error"
+                variant="soft"
+                size="sm"
+                icon="i-lucide-trash-2"
                 data-testid="revoke-assignment-btn"
-                @click="revoke({ user: subj, relation: 'usable_by', object: `agent:${editId}`, section: AGENT_RELATION })"
+                @click="
+                  revoke({
+                    user: subj,
+                    relation: 'usable_by',
+                    object: `agent:${editId}`,
+                    section: AGENT_RELATION,
+                  })
+                "
               >
-                <Icon name="trash" /> Revoke
-              </button>
+                Revoke
+              </UButton>
             </div>
           </div>
         </FormSection>
-
         <!-- ── Section 5: API keys (edit only) ── -->
-        <FormSection v-if="editId" title="API keys" icon="code">
+        <FormSection v-if="editId" title="API keys" icon="i-lucide-key-round">
           <!-- Raw key shown once after minting -->
-          <div v-if="newRawKey" data-testid="new-raw-key" class="banner-key">
-            <span class="key-note">Copy it now — it will not be shown again.</span>
-            <div class="key-value mono">{{ newRawKey }}</div>
-            <button
-              class="btn-secondary-sm"
-              data-testid="copy-key-btn"
-              @click="navigator.clipboard.writeText(newRawKey)"
-            >
-              Copy
-            </button>
-          </div>
-
+          <UAlert
+            v-if="newRawKey"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-key-round"
+            title="Copy it now — it will not be shown again."
+            data-testid="new-raw-key"
+          >
+            <template #description>
+              <code class="font-mono text-xs break-all">{{ newRawKey }}</code>
+            </template>
+            <template #actions>
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-copy"
+                label="Copy"
+                data-testid="copy-key-btn"
+                @click="copyKey"
+              />
+            </template>
+          </UAlert>
           <!-- Existing keys list -->
-          <div v-if="keysError" class="field-error">{{ keysError }}</div>
-          <div v-if="keysLoading" class="muted">Loading keys…</div>
+          <div v-if="keysError" class="text-sm text-error">{{ keysError }}</div>
+          <div v-if="keysLoading" class="text-muted">Loading keys…</div>
           <div
             v-for="key in apiKeys"
             :key="key.id"
-            class="assignment-row"
+            class="flex items-center justify-between gap-2"
             data-testid="api-key-row"
           >
-            <div class="key-info">
-              <span class="mono key-prefix">{{ key.keyPrefix }}…</span>
-              <span v-if="key.label" class="badge key-label">{{ key.label }}</span>
+            <div class="flex min-w-0 flex-1 flex-col">
+              <span class="font-mono text-xs break-all">{{ key.keyPrefix }}…</span>
+              <UBadge v-if="key.label" class="self-start">{{ key.label }}</UBadge>
               <span
                 v-if="keyExpiry(key).text"
-                class="small key-meta"
-                :class="{ 'key-expiring': keyExpiry(key).warn }"
+                class="text-xs text-muted"
+                :class="{ 'key-expiring text-warning': keyExpiry(key).warn }"
                 data-testid="api-key-expiry"
-              >{{ keyExpiry(key).text }}</span>
-              <span class="small muted key-meta" data-testid="api-key-last-used">{{ lastUsedText(key) }}</span>
+                >{{ keyExpiry(key).text }}</span
+              >
+              <span class="text-xs text-muted" data-testid="api-key-last-used">{{ lastUsedText(key) }}</span>
             </div>
-            <button
-              class="btn-danger-sm"
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               :data-testid="`revoke-key-${key.id}`"
               @click="revokeKey(editId, key.id)"
             >
-              <Icon name="trash" /> Revoke
-            </button>
+              Revoke
+            </UButton>
           </div>
-          <div v-if="!keysLoading && apiKeys.length === 0" class="muted">
-            No API keys yet.
-          </div>
-
+          <div v-if="!keysLoading && apiKeys.length === 0" class="text-muted">No API keys yet.</div>
           <!-- Mint a new key -->
-          <div class="mint-row">
-            <input
+          <div class="flex flex-wrap items-center gap-2">
+            <UInput
               v-model="mintLabel"
               placeholder="Label (optional)"
               data-testid="mint-key-label"
-              class="mint-label-input"
+              class="w-full sm:w-48"
             />
-            <label class="small muted">
+            <label class="flex items-center gap-2 text-xs text-muted">
               Expires in
-              <input
+              <UInput
                 v-model.number="mintTtlDays"
                 type="number"
                 min="1"
                 :max="keysMaxTtl"
                 data-testid="mint-key-ttl"
-                class="mint-ttl-input"
+                class="w-28"
                 aria-label="Key lifetime in days"
               />
               days
             </label>
-            <button
-              class="btn-secondary-sm"
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               data-testid="mint-key-btn"
               @click="mintKey(editId)"
             >
               Mint key
-            </button>
+            </UButton>
           </div>
         </FormSection>
-
         <!-- ── Section 6: Public keys (AG-05, edit only) ── -->
-        <FormSection v-if="editId" title="Public keys" icon="code">
-          <p class="small muted">
-            The agent signs a short-lived JWT client assertion with its private key
-            instead of sending an API key. Rotate by registering the new key, then retiring the old one.
+        <FormSection v-if="editId" title="Public keys" icon="i-lucide-key-round">
+          <p class="text-xs text-muted">
+            The agent signs a short-lived JWT client assertion with its private key instead of sending an API
+            key. Rotate by registering the new key, then retiring the old one.
           </p>
-          <div v-if="pubKeysError" class="field-error" data-testid="public-key-error">{{ pubKeysError }}</div>
+          <div v-if="pubKeysError" class="text-sm text-error" data-testid="public-key-error">
+            {{ pubKeysError }}
+          </div>
           <div
             v-for="key in pubKeys"
             :key="key.id"
-            class="assignment-row"
+            class="flex items-center justify-between gap-2"
             data-testid="public-key-row"
           >
-            <div class="key-info">
-              <span class="mono key-prefix" data-testid="public-key-kid">{{ key.kid }}</span>
-              <span class="badge key-label" data-testid="public-key-alg">{{ key.alg }}</span>
+            <div class="flex min-w-0 flex-1 flex-col">
+              <span class="font-mono text-xs break-all" data-testid="public-key-kid">{{ key.kid }}</span>
+              <UBadge class="self-start" data-testid="public-key-alg">{{ key.alg }}</UBadge>
               <span
                 v-if="keyExpiry(key).text"
-                class="small key-meta"
-                :class="{ 'key-expiring': keyExpiry(key).warn }"
+                class="text-xs text-muted"
+                :class="{ 'key-expiring text-warning': keyExpiry(key).warn }"
                 data-testid="public-key-expiry"
-              >{{ keyExpiry(key).text }}</span>
-              <span class="small muted key-meta" data-testid="public-key-last-used">{{ lastUsedText(key) }}</span>
+                >{{ keyExpiry(key).text }}</span
+              >
+              <span class="text-xs text-muted" data-testid="public-key-last-used">{{
+                lastUsedText(key)
+              }}</span>
             </div>
-            <button
-              class="btn-danger-sm"
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               :data-testid="`retire-public-key-${key.id}`"
               @click="retirePubKey(editId, key.id)"
             >
-              <Icon name="trash" /> Retire
-            </button>
+              Retire
+            </UButton>
           </div>
-          <div v-if="pubKeys.length === 0" class="muted">No public keys yet.</div>
-
-          <textarea
+          <div v-if="pubKeys.length === 0" class="text-muted">No public keys yet.</div>
+          <UTextarea
+            class="w-full"
             v-model="pubKeyText"
-            rows="4"
-            class="mono pubkey-input"
+            :rows="4"
             placeholder="-----BEGIN PUBLIC KEY----- … or a public JWK (P-256 or Ed25519)"
             aria-label="Public key (PEM or JWK)"
             data-testid="public-key-input"
-          ></textarea>
-          <div class="mint-row">
-            <input
+          ></UTextarea>
+          <div class="flex flex-wrap items-center gap-2">
+            <UInput
               v-model="pubKeyKid"
               placeholder="kid (optional)"
               aria-label="Key id (kid)"
               data-testid="public-key-kid-input"
-              class="mint-label-input"
+              class="w-full sm:w-48"
             />
-            <label class="small muted">
+            <label class="flex items-center gap-2 text-xs text-muted">
               Expires in
-              <input
+              <UInput
                 v-model.number="pubKeyTtlDays"
                 type="number"
                 min="1"
                 :max="keysMaxTtl"
                 data-testid="public-key-ttl"
-                class="mint-ttl-input"
+                class="w-28"
                 aria-label="Public key lifetime in days"
               />
               days
             </label>
-            <button
-              class="btn-secondary-sm"
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               data-testid="register-public-key-btn"
               @click="registerPubKey(editId)"
             >
               Register key
-            </button>
+            </UButton>
           </div>
         </FormSection>
-
       </div>
-
       <template #footer>
-        <button class="btn-ghost" @click="closeModal">Cancel</button>
-        <button
-          class="btn-primary"
+        <UButton color="neutral" variant="ghost" @click="closeModal">Cancel</UButton>
+        <UButton
+          :loading="saving"
           data-testid="agent-save-btn"
           :disabled="soulBytes > 4096 || saving"
           @click="submit"
         >
-          <Spinner v-if="saving" size="sm" />
           {{ editId ? "Save" : "Create" }}
-        </button>
+        </UButton>
       </template>
     </Modal>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 1100px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.toolbar { margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-.banner-err--modal {
-  margin-bottom: var(--space-4);
-}
-
-.muted { color: var(--text-muted); font-size: 13px; }
-.muted.small { font-size: 11px; margin-top: 2px; }
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: var(--space-1);
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-
-.btn-ghost {
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-ghost:hover { background: var(--bg-hover); }
-
-.btn-secondary-sm {
-  background: transparent; color: var(--text-muted); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 3px 10px; cursor: pointer; font-size: 12px;
-}
-.btn-secondary-sm:hover { background: var(--bg-hover); color: var(--text); }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.right { text-align: right; }
-.actions { display: flex; gap: 6px; justify-content: flex-end; }
-
-.badge {
-  border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: 12px; background: var(--fill-muted);
-  color: var(--text-muted); border: 1px solid var(--border);
-}
-.badge-orphan {
-  background: var(--fill-danger); color: var(--danger);
-  border-color: var(--danger); margin-left: 4px;
-}
-.badge-status-active    { color: var(--ok); margin-left: 4px; }
-.badge-status-staged    { margin-left: 4px; }
-.badge-status-suspended { background: var(--fill-danger); color: var(--danger); border-color: var(--danger); margin-left: 4px; }
-.badge-status-retired   { text-decoration: line-through; margin-left: 4px; }
-.badge-ext {
-  background: var(--fill-accent, var(--fill-muted));
-  color: var(--accent, var(--text-muted));
-  border-color: var(--accent, var(--border));
-  margin-left: 4px;
-}
-
-.checkbox-item {
-  display: flex; align-items: center; gap: var(--space-2);
-  font-size: 13px; color: var(--text); cursor: pointer;
-}
-
-.assign-row {
-  display: flex; gap: var(--space-2); align-items: center;
-}
-.assign-row input {
-  flex: 1;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px; font-family: var(--font-mono);
-}
-
-.field-error { color: var(--danger); font-size: 12px; margin-top: 4px; }
-
-.assignments { display: flex; flex-direction: column; gap: 6px; }
-.assignment-row {
-  display: flex; align-items: center; justify-content: space-between;
-  background: var(--bg-elevated); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 6px 10px;
-}
-
-select {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-
-/* Modal body section stacking */
-.agent-modal-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
-.banner-key {
-  background: var(--fill-muted); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 10px 12px;
-  display: flex; flex-direction: column; gap: 6px;
-}
-.key-note { font-size: 12px; color: var(--danger); }
-.key-value {
-  word-break: break-all; font-size: 12px;
-  background: var(--bg); padding: 6px 8px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border); user-select: all;
-}
-
-.key-info { display: flex; align-items: center; gap: var(--space-2); flex: 1; }
-.key-prefix { font-size: 12px; }
-.key-label { font-size: 11px; }
-.key-meta { white-space: nowrap; }
-.key-expiring { color: var(--danger); }
-.mint-ttl-input {
-  width: 64px;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 5px 9px; font-size: 13px;
-}
-
-.pubkey-input {
-  width: 100%;
-  box-sizing: border-box;
-  font-size: 12px;
-  margin: 8px 0;
-}
-.mint-row {
-  display: flex; gap: var(--space-2); align-items: center;
-}
-.mint-label-input {
-  flex: 1;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 5px 9px; font-size: 13px;
-}
-
-textarea {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-
-/* Identity name input — matches the dark select/textarea fields. Targeted by
-   testid so the flex-row assign/mint inputs keep their own sizing. */
-.agent-modal-body input[data-testid="agent-name"] {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-.agent-modal-body input[data-testid="agent-name"]:focus {
-  outline: none; border-color: var(--accent-text);
-}
-
-.model-warning { margin: 6px 0 0; line-height: 1.4; }
-</style>

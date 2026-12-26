@@ -36,6 +36,7 @@ vi.mock("../api/admin.js", () => ({
 
 import AccessControl from "../views/admin/AccessControl.vue";
 import * as adminApi from "../api/admin.js";
+import { choose, selectOptions } from "./ui.js";
 
 // ── fixtures ──────────────────────────────────────────────────────────────────
 
@@ -284,7 +285,7 @@ describe("AccessControl.vue — Users tab", () => {
 
     const select = w.find("[data-testid='add-to-group-select']");
     // security-team is not in bob's current groups yet (bob is in ops-team)
-    await select.setValue("security-team");
+    await choose(select, "security-team");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -443,7 +444,7 @@ describe("AccessControl.vue — Groups tab", () => {
     expect(detail.text()).toContain("doc.write");
     // bundle
     expect(detail.text()).toContain("Research Bundle");
-    // delegation toggle on (ToggleSwitch, role=switch)
+    // delegation toggle on (role=switch)
     const toggle = detail.find("[data-testid='delegation-toggle']");
     expect(toggle.attributes("aria-checked")).toBe("true");
   });
@@ -494,13 +495,7 @@ describe("AccessControl.vue — Groups tab", () => {
     await w.find("[data-testid='group-row-ops-team']").trigger("click");
 
     // ops-team has no skills — all registry skills appear in the bulk toggle list.
-    const checkboxes = w.findAll(".bulk-checkbox-list [role='switch']");
-    // Select just web.fetch
-    const webFetchCb = checkboxes.find((cb) => {
-      const label = cb.element.closest("label");
-      return label && label.textContent.includes("web.fetch");
-    });
-    expect(webFetchCb).toBeTruthy();
+    const webFetchCb = w.find("[data-testid='bulk-skill-cb-web.fetch']");
     await webFetchCb.trigger("click");
 
     const bulkBtn = w.find("[data-testid='bulk-add-skills-btn']");
@@ -522,7 +517,7 @@ describe("AccessControl.vue — Groups tab", () => {
     await w.find("[data-testid='group-row-ops-team']").trigger("click");
 
     const select = w.find("[data-testid='add-bundle-select']");
-    await select.setValue("bundle-1");
+    await choose(select, "bundle-1");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -581,7 +576,7 @@ describe("AccessControl.vue — Groups tab", () => {
 
     const select = w.find("[data-testid='add-manager-select']");
     // Alice or Bob are available as managers
-    await select.setValue("user:bob@example.com");
+    await choose(select, "user:bob@example.com");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -735,7 +730,7 @@ describe("AccessControl.vue — Tools tab", () => {
 
     const select = w.find("[data-testid='grant-skill-to-group-select']");
     // ops-team doesn't have web.fetch yet
-    await select.setValue("ops-team");
+    await choose(select, "ops-team");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -806,8 +801,9 @@ describe("AccessControl.vue — Agents tab", () => {
     const w = await mountAC();
     await goAgents(w);
     await w.find("[data-testid='agent-row-agent-1']").trigger("click");
-    expect(w.find("[data-testid='agent-owner-opt-user:bob@example.com']").exists()).toBe(true);
-    expect(w.find("[data-testid='agent-owner-opt-user:*']").exists()).toBe(false);
+    const refs = selectOptions(w.find("[data-testid='agent-owner-select']")).map((o) => o.value);
+    expect(refs).toContain("user:bob@example.com");
+    expect(refs).not.toContain("user:*");
   });
 
   // AG-04: owners are added and removed, not swapped; the last one stays.
@@ -816,7 +812,7 @@ describe("AccessControl.vue — Agents tab", () => {
     await goAgents(w);
     await w.find("[data-testid='agent-row-agent-1']").trigger("click");
 
-    await w.find("[data-testid='agent-owner-select']").setValue("user:bob@example.com");
+    await choose(w.find("[data-testid='agent-owner-select']"), "user:bob@example.com");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -830,7 +826,7 @@ describe("AccessControl.vue — Agents tab", () => {
     await goAgents(w);
     await w.find("[data-testid='agent-row-agent-1']").trigger("click");
 
-    await w.find("[data-testid='agent-owner-select']").setValue("group:security-team#member");
+    await choose(w.find("[data-testid='agent-owner-select']"), "group:security-team#member");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -882,7 +878,7 @@ describe("AccessControl.vue — Agents tab", () => {
     await w.find("[data-testid='agent-row-agent-2']").trigger("click");
 
     const select = w.find("[data-testid='agent-usable-select']");
-    await select.setValue("user:alice@example.com");
+    await choose(select, "user:alice@example.com");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -901,7 +897,7 @@ describe("AccessControl.vue — Agents tab", () => {
 
     const select = w.find("[data-testid='agent-usable-select']");
     // group:security-team#member should appear in the dropdown
-    await select.setValue("group:security-team#member");
+    await choose(select, "group:security-team#member");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -920,7 +916,7 @@ describe("AccessControl.vue — Agents tab", () => {
 
     const select = w.find("[data-testid='agent-mcp-select']");
     // mcp-conn-2 not yet assigned to agent-1
-    await select.setValue("mcp-conn-2");
+    await choose(select, "mcp-conn-2");
     await flushPromises();
 
     expect(adminApi.assignRole).toHaveBeenCalledWith(
@@ -945,7 +941,7 @@ describe("AccessControl.vue — Advanced tab revoke", () => {
   function bobTenantRevoke(w) {
     const row = w.findAll("[data-testid='tuple-row']")
       .find((r) => r.text().includes("Bob") && r.text().includes("member") && r.text().includes("aikonos"));
-    return row.find("button.btn-danger-sm");
+    return row.find("button[data-testid^='revoke-']");
   }
 
   it("Cancel on the confirm leaves the assignment alone", async () => {
@@ -972,7 +968,7 @@ describe("AccessControl.vue — Advanced tab revoke", () => {
   it("every revoke button in the list asks first", async () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     const w = await mountAC("Advanced");
-    const buttons = w.findAll("[data-testid='tuple-row'] button.btn-danger-sm");
+    const buttons = w.findAll("[data-testid='tuple-row'] button[data-testid^='revoke-']");
     expect(buttons.length).toBeGreaterThan(1);
     for (const b of buttons) await b.trigger("click");
     expect(confirmSpy).toHaveBeenCalledTimes(buttons.length);

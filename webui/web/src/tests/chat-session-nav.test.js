@@ -54,6 +54,7 @@ vi.mock("../api/sessions.js", () => ({
   migrateLegacySessions: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { usePromptStore } from "../store/prompt.js";
 import * as sessionsMod from "../api/sessions.js";
 import * as clientMod from "../api/client.js";
 
@@ -124,6 +125,20 @@ describe("Chat.vue — sessionless navigation clears active session", () => {
     const chatStore = useChatStore();
     // No session in query → activeSessionId must remain null (fresh start).
     expect(chatStore.activeSessionId).toBe(null);
+  });
+
+  it("a new chat puts its session id in the URL, so a reload reopens it", async () => {
+    usePromptStore().set("hello");
+    await router.push("/chat?agent=a1");
+    const w = mount(Chat, { global: { plugins: [router] } });
+    await flushPromises();
+
+    const id = useChatStore().activeSessionId;
+    expect(id).toBeTruthy();
+    expect(router.currentRoute.value.query).toEqual({ agent: "a1", session: id });
+    // The live conversation is not reloaded over by the URL change.
+    expect(sessionsMod.readSession).not.toHaveBeenCalledWith(id);
+    expect(w.text()).toContain("hello");
   });
 
   it("resumed session still works (present-session path unchanged)", async () => {
