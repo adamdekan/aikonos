@@ -322,6 +322,38 @@ describe("Sidebar.vue", () => {
     expect(refreshSpy).toHaveBeenCalled();
   });
 
+  it("Sidebar checks the inbox every 30 s, not in a hidden tab, and catches up when shown", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      const router = makeRouter();
+      setActivePinia(createPinia());
+      const refresh = vi.spyOn(useInboxStore(), "refresh").mockResolvedValue(undefined);
+      const w = mount(Sidebar, { global: { plugins: [router], directives: { autoscroll: autoScrollbar } } });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(30_000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+
+      hidden.mockReturnValue(true);
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(refresh).toHaveBeenCalledTimes(3);
+
+      // Switching tabs back and forth does not add checks.
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(refresh).toHaveBeenCalledTimes(3);
+
+      w.unmount();
+      vi.advanceTimersByTime(60_000);
+      expect(refresh).toHaveBeenCalledTimes(3);
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("Sidebar does NOT re-call inboxStore.refresh on identity change (no user-switch watch)", async () => {
     // The user-switch watch was removed: identity is fixed for the session by the
     // OIDC token. refresh() runs once on mount; a later setFromProfile() does not trigger it.
