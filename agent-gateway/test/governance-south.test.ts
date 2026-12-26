@@ -325,6 +325,17 @@ test("a denial cast elsewhere (Inbox) ends the wait with a refusal", async () =>
   assert.deepEqual(decision, { allow: false, reason: "approval declined" });
 });
 
+test("a withdrawn approval is reported as withdrawn, not as an ended run", async () => {
+  const south = makeSouth(needsHumanPlan(), [gatewayApproval(), gatewayApproval({ status: TaskStatus.CANCELLED })]);
+  const neverAnswers = (_i: unknown, decided?: AbortSignal) =>
+    new Promise<boolean>((resolve) => decided?.addEventListener("abort", () => resolve(false)));
+  const bridge = new GovernanceBridge(cfg, makeClients(makeNorth(), south), southIdentity, neverAnswers, log);
+  bridge.approvalPollMs = 1;
+
+  const decision = await bridge.gate("call-withdrawn", "web_fetch", { url: "https://example.com" });
+  assert.deepEqual(decision, { allow: false, reason: "approval withdrawn" });
+});
+
 test("a poll refused for an expired owner grant re-mints it and still sees the decision", async () => {
   const south = makeSouth(needsHumanPlan(), [gatewayApproval()]);
   const real = south.getGatewayApproval;

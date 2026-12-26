@@ -87,6 +87,9 @@ export type RateLimitChecker = (
 // canonical copy of the shape session.ts's resolveProviderCredentials produces;
 // ipc/supervisor.ts re-exports it so the spawn path has one definition.
 export interface ProviderTarget {
+  // The tenant's provider id, which the rate-limit pre-check is keyed on. Absent
+  // for the env fallback, which has no provider record: the hostname is sent.
+  providerId?: string;
   upstreamBaseUrl: string;
   apiKey: string;
   modelId: string;
@@ -95,6 +98,8 @@ export interface ProviderTarget {
 }
 
 export interface RegisterOptions {
+  // The primary's provider id (see ProviderTarget.providerId).
+  providerId?: string;
   upstreamBaseUrl: string;
   realApiKey: string;
   modelAllowlist: string[];
@@ -123,6 +128,7 @@ export interface RegisterResult {
 }
 
 interface ChildEntry {
+  providerId?: string;
   upstreamBaseUrl: string;
   realApiKey: string;
   modelAllowlist: Set<string>;
@@ -250,6 +256,7 @@ export class EgressProxy {
       return false;
     });
     this.children.set(childToken, {
+      providerId: opts.providerId,
       upstreamBaseUrl: opts.upstreamBaseUrl,
       realApiKey: opts.realApiKey,
       modelAllowlist: new Set(opts.modelAllowlist),
@@ -467,6 +474,7 @@ export class EgressProxy {
     // needs no separate attempt cap.
     const targets: ProviderTarget[] = [
       {
+        providerId: entry.providerId,
         upstreamBaseUrl: entry.upstreamBaseUrl,
         apiKey: entry.realApiKey,
         modelId: model,
@@ -523,7 +531,7 @@ export class EgressProxy {
     // clearance would let the fallback bypass its own cap entirely.
     if (this.rateLimitChecker) {
       try {
-        await this.rateLimitChecker(entry.tenantId, entry.agentId, upstream.hostname, entry.userId);
+        await this.rateLimitChecker(entry.tenantId, entry.agentId, target.providerId || upstream.hostname, entry.userId);
       } catch (err) {
         // The checker's denial is this provider's own 429 — failover-eligible
         // exactly like an upstream 429; an exhausted chain still ends in 429.

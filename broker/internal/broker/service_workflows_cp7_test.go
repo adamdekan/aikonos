@@ -302,6 +302,35 @@ func TestPublishWorkflow_NonMemberGroup_PermissionDenied(t *testing.T) {
 	}
 }
 
+// The workflow_publish chat tool omits the version to mean "the current one",
+// which arrives as 0.
+func TestPublishWorkflow_NoVersion_PublishesCurrent(t *testing.T) {
+	lineageID := testLineageUUID(t)
+	row := ownerRow(lineageID)
+	row.Version = 3
+	ownerStore := newFakeOwnerStore()
+	ownerStore.addRow(row)
+	ps := &fakeWorkflowPublishStore{versionRow: minimalWorkflowRowForPublish(lineageID, 3)}
+	fga := &fakeFGA{checks: map[string]bool{
+		"user:" + testWFOwner + "|can_invoke|skill:workflows":  true,
+		"user:" + testWFOwner + "|member|group:" + testGroupID: true,
+	}}
+	svc := newSandboxSvcForCP7(t, ownerStore, ps, true, fga)
+
+	if _, err := svc.PublishWorkflow(gatewayCtxForWorkflow(), &brokerv1.PublishWorkflowRequest{
+		TenantId:    testWFTenant,
+		OwnerUserId: testWFOwner,
+		OwnerGrant:  mintWFGrant(t),
+		LineageId:   lineageID.String(),
+		GroupIds:    []string{testGroupID},
+	}); err != nil {
+		t.Fatalf("PublishWorkflow: %v", err)
+	}
+	if len(ps.published) != 1 || ps.published[0].version != 3 {
+		t.Errorf("published = %+v, want version 3", ps.published)
+	}
+}
+
 // TestPublishWorkflow_SkillDeny_PermissionDenied.
 func TestPublishWorkflow_SkillDeny_PermissionDenied(t *testing.T) {
 	lineageID := testLineageUUID(t)

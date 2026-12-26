@@ -351,9 +351,9 @@ test("vision failover: the second candidate gets its OWN rate-limit pre-check be
   assert.deepEqual(
     seen,
     [
-      [identity.tenantId, identity.agentId, "primary.example", identity.userId],
-      [identity.tenantId, identity.agentId, "fallback.example", identity.userId],
+      [identity.tenantId, identity.agentId, "primary", identity.userId],
+      [identity.tenantId, identity.agentId, "fallback", identity.userId],
     ],
-    "each attempted candidate must be pre-gated on its own hostname, exactly once",
+    "each attempted candidate must be pre-gated on its own provider id, exactly once",
   );
 });

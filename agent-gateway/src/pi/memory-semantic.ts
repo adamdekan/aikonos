@@ -181,7 +181,7 @@ export async function semanticRecall<T extends MemoryConceptLike>(
 
     // Pre-gate before any embed call — a denial (the checker rejects) is
     // caught below and degrades exactly like any other failure.
-    await rateLimitChecker(tenantId, agentId, new URL(picked.provider.endpoint).hostname, userId);
+    await rateLimitChecker(tenantId, agentId, picked.provider.id, userId);
 
     const keyed = candidates.map((concept) => ({ concept, key: cacheKey(concept) }));
     const vectors = new Map<string, number[]>();

@@ -493,6 +493,10 @@ export class GovernanceBridge {
       if (state.status === TaskStatus.APPROVED) return { tokens: state.capabilityTokenIds };
       if (state.status === TaskStatus.TIMEOUT) return { reason: "approval expired" };
       if (state.status === TaskStatus.DENIED) return { reason: "approval declined" };
+      // A poll stopped by the session closing also reports CANCELLED.
+      if (state.status === TaskStatus.CANCELLED && !this.closed.signal.aborted) {
+        return { reason: "approval withdrawn" };
+      }
       return { reason: "approval abandoned: the run ended" };
     } finally {
       decided.abort();
@@ -553,7 +557,7 @@ export class GovernanceBridge {
   async delegate(
     to: string,
     intent: string,
-    scopes: string[] = ["siem:read"],
+    scopes: string[] = [],
     maxCost = 50,
   ): Promise<{ ok: boolean; envelopeId?: string; error?: string }> {
     try {
@@ -917,16 +921,14 @@ export class GovernanceBridge {
 
   // Pre-gate one candidate provider through the same rate-limit (and spend-cap)
   // checker the egress proxy runs before every interactive-chat LLM call. Keyed
-  // by hostname (not provider.id) to match the proxy's convention
-  // (egress-proxy.ts: `new URL(target.upstreamBaseUrl).hostname`) — a
-  // per-provider policy must match on the same key regardless of which call site
-  // pre-gates it. Returns the denial message, or undefined when allowed.
-  private async preGateProvider(endpoint: string): Promise<string | undefined> {
+  // by provider id, the key policies are written with and usage is booked under;
+  // every call site must use it or a per-provider policy never matches. Returns the denial message, or undefined when allowed.
+  private async preGateProvider(providerId: string): Promise<string | undefined> {
     try {
       await this.rateLimitChecker(
         this.identity.tenantId,
         this.identity.agentId,
-        new URL(endpoint).hostname,
+        providerId,
         this.identity.userId,
       );
       return undefined;
@@ -1015,7 +1017,7 @@ export class GovernanceBridge {
       // workspace read. Each SUBSEQUENT candidate is pre-gated inside the loop
       // instead — a different provider is a different rate-limit/spend-cap
       // subject and must not inherit the head's clearance.
-      const headDenial = await this.preGateProvider(candidates[0].provider.endpoint);
+      const headDenial = await this.preGateProvider(candidates[0].provider.id);
       if (headDenial) {
         return { ok: false, error: headDenial };
       }
@@ -1035,7 +1037,7 @@ export class GovernanceBridge {
       const imageBase64 = Buffer.from(file.content).toString("base64");
       for (const [index, picked] of candidates.entries()) {
         if (index > 0) {
-          const denial = await this.preGateProvider(picked.provider.endpoint);
+          const denial = await this.preGateProvider(picked.provider.id);
           if (denial) return { ok: false, error: denial };
         }
         let result: VisionCallResult;
@@ -1091,7 +1093,7 @@ export class GovernanceBridge {
       for (const [index, picked] of candidates.entries()) {
         // Per-candidate pre-gate: a denial fails the step before this provider is
         // ever called — no fetch, no usage to emit.
-        const denial = await this.preGateProvider(picked.provider.endpoint);
+        const denial = await this.preGateProvider(picked.provider.id);
         if (denial) return { ok: false, error: denial };
 
         let result: ReasonCallResult;

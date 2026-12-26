@@ -255,6 +255,9 @@ func (s *BrokerService) SetSpendCap(ctx context.Context, req *brokerv1.SetSpendC
 	if s.deps.SpendCaps == nil {
 		return nil, status.Error(codes.FailedPrecondition, "spend caps not configured")
 	}
+	if req.Scope == db.SpendCapScopeAgent {
+		req.SubjectId = bareAgentID(req.SubjectId)
+	}
 	if err := validateSpendCapScope(req.Scope, req.SubjectId); err != nil {
 		return nil, err
 	}

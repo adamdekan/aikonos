@@ -101,7 +101,7 @@ func (s *BrokerService) TestLlmProvider(ctx context.Context, req *brokerv1.TestL
 	// so it passes the same rate-limit + spend-cap gate as any model turn. No
 	// agent id — this is an admin acting as themselves.
 	if allowed, limitType := s.deps.checkLlmBudget(ctx, tenant, user, "", p.Id); !allowed {
-		go s.deps.emitCheckRateLimitAudit(context.Background(), tenant, "", p.Id, limitType)
+		go s.deps.emitCheckRateLimitAudit(context.Background(), tenant, user, "", p.Id, limitType)
 		s.emitLlmProviderAudit(ctx, traceID, tenant, user, "llm.provider.test", p.Id)
 		return &brokerv1.TestLlmProviderResponse{
 			Ok:    false,

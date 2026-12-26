@@ -748,9 +748,9 @@ test("CP3 budget pre-gate: a breached rate limit / spend cap denies the whole fa
   rig.supervisor.dispose();
 });
 
-test("CP3 budget pre-gate: keyed on the caller's chat-provider host, with the caller's tenant/user/agent", async () => {
-  // WHY the hostname: per-provider RPM policies are keyed by hostname in
-  // egress-proxy.ts and GovernanceBridge.preGateProvider. A different key here
+test("CP3 budget pre-gate: keyed on the caller's chat-provider id, with the caller's tenant/user/agent", async () => {
+  // WHY the id: policies are written, and usage is booked, under the provider id
+  // (egress-proxy.ts, GovernanceBridge.preGateProvider). A different key here
   // would silently miss those policies.
   const rig = makeRig();
   const gate = allowChecker();
@@ -762,8 +762,8 @@ test("CP3 budget pre-gate: keyed on the caller's chat-provider host, with the ca
 
   assert.deepEqual(
     gate.calls,
-    [`${TENANT}|alice-agent|api.openai.com|user-alice`],
-    "exactly one pre-gate for the whole fan-out, keyed on the provider hostname",
+    [`${TENANT}|alice-agent|prov-1|user-alice`],
+    "exactly one pre-gate for the whole fan-out, keyed on the provider id",
   );
 
   rig.supervisor.dispose();

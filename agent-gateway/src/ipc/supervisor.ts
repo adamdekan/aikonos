@@ -94,7 +94,7 @@ function sameToolSet(a: string[], b: string[]): boolean {
 // Hashed so the handle never holds a second plaintext copy of the api key.
 function credsFingerprint(c: ProviderCredentials): string {
   return createHash("sha256")
-    .update(JSON.stringify([c.upstreamBaseUrl, c.apiKey, c.modelId, c.modelAllowlist, c.api, c.apiVersion, c.fallbacks]))
+    .update(JSON.stringify([c.providerId, c.upstreamBaseUrl, c.apiKey, c.modelId, c.modelAllowlist, c.api, c.apiVersion, c.fallbacks]))
     .digest("hex");
 }
 
@@ -840,6 +840,7 @@ export class ChildSupervisor {
 
     // Register with the proxy — key+baseUrl stay in the parent's memory.
     const regResult: RegisterResult = this.proxy.register({
+      ...(creds.providerId !== undefined ? { providerId: creds.providerId } : {}),
       upstreamBaseUrl: creds.upstreamBaseUrl,
       realApiKey: creds.apiKey,
       modelAllowlist: creds.modelAllowlist,

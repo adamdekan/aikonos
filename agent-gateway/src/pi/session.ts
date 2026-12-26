@@ -64,6 +64,8 @@ export function resolveProviderModel(
 
 // ProviderTarget is one upstream the egress proxy may send a request to.
 export interface ProviderTarget {
+  // The tenant's provider id: the key rate-limit policies and usage rows use.
+  providerId?: string;
   upstreamBaseUrl: string;
   apiKey: string;
   modelId: string;
@@ -204,6 +206,7 @@ export async function resolveProviderCredentials(
 
 function providerTarget({ provider, modelId }: Candidate<LlmProvider>): ProviderTarget {
   return {
+    providerId: provider.id,
     upstreamBaseUrl: provider.endpoint,
     apiKey: provider.apiKey,
     modelId,

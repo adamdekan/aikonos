@@ -110,6 +110,14 @@
   relation: permitted_group
   object: skill:doc.write
 
+- user: group:security-team#member
+  relation: permitted_group
+  object: skill:doc.read
+
+- user: group:security-team#member
+  relation: permitted_group
+  object: skill:workspace.read
+
 # email.draft is write_external, so every call waits for the user's approval
 # (the approval dialog). Only managers may invoke it: alice in, bob out, so
 # both the approval and the deny path are testable. Through a group, because

@@ -14,3 +14,15 @@ test("providerErrorMessage keeps the explanation and strips secrets", () => {
   assert.ok(providerErrorMessage("x".repeat(1000)).length < 400);
   assert.equal(providerErrorMessage(""), "The model provider refused or failed this request.");
 });
+
+test("providerErrorMessage does not blame the provider for this deployment's own limits", () => {
+  assert.equal(
+    providerErrorMessage("429 Error: rate limit exceeded: spend_user"),
+    "The monthly spend cap for your account is reached. Ask an administrator to raise it.",
+  );
+  assert.equal(
+    providerErrorMessage("429 Error: rate limit exceeded: tpm_agent_provider"),
+    "The per-minute token limit for this agent on this model provider is reached. Try again in a minute.",
+  );
+  assert.match(providerErrorMessage("429 rate limit exceeded: try later"), /^The model provider refused/);
+});
