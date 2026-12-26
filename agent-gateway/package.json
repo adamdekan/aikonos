@@ -7,6 +7,7 @@
   "description": "Per-user Pi-coding-agent harness: AG-UI server + OpenRouter LLM + faithful broker-governed tool execution (Phase 7).",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "build:child": "esbuild src/ipc/child-entry.ts --bundle --platform=node --format=esm --target=node22 --define:process.env.NODE_ENV='\"production\"' --outfile=dist/child-entry.mjs --banner:js=\"import { createRequire as bundleRequire } from 'node:module'; const require = bundleRequire(import.meta.url), __filename = import.meta.filename, __dirname = import.meta.dirname;\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "smoke": "tsx src/cli/smoke-south.ts",
     "cli": "tsx src/cli/agent-cli.ts",
@@ -31,6 +32,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
+    "esbuild": "^0.28.2",
     "ts-proto": "^2.11.8",
     "typescript": "^5.7.3"
   },

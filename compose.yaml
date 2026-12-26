@@ -650,7 +650,7 @@ services:
     # LLM-egress proxy) and forked CHILD processes (Pi AgentSession loop; holds no
     # long-lived secret). The child inherits the container fs via fork(), so
     # read_only:true + the tmpfs below already cover it — the child writes only to
-    # /tmp (tsx module cache, Node scratch), which the existing 128m tmpfs covers.
+    # /tmp (Node scratch), which the existing 128m tmpfs covers.
     # Phase 3 (per-user child pool, live): children keyed by (tenantId,userId,agentId)
     # via AIKONOS_GATEWAY_CHILD_KEYING=per-user. Pool capped at 8 children
     # (AIKONOS_GATEWAY_MAX_CHILDREN=8). Sizing: parent ~400 MB + 8 children × ~300 MB
@@ -659,7 +659,7 @@ services:
     # The verify script measures the real pid/thread count at runtime to confirm
     # headroom under pids_limit:512.
     mem_limit: 4g
-    # read_only rootfs (H2 tier 2): tsx writes compiled module cache to
+    # read_only rootfs (H2 tier 2): the parent's tsx writes compiled module cache to
     # /tmp/tsx-<uid>/, a RAM-backed tmpfs so a compromised gateway can't
     # persist payloads to the image filesystem. (The image has no npm.)
     read_only: true

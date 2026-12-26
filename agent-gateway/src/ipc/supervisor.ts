@@ -12,6 +12,7 @@
 //   "single"   — legacy opt-in. One shared child for all identities; key=constant.
 //   "per-user" — default (F28). Key = "<tenantId> <userId> <agentId>".
 import { fork, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { status } from "@grpc/grpc-js";
 import { fileURLToPath } from "node:url";
@@ -47,7 +48,8 @@ import { failedPreconditionError, providerErrorMessage } from "../http-errors.js
 //                                  switches (dev vs production logging, etc.)
 //   AIKONOS_GATEWAY_THREAD_TTL_MS — child-entry.ts line 77 reads this directly
 //   AIKONOS_CHILD_ENTRY           — injected below; child-entry.ts entry guard
-//   TSX_DISABLE_CACHE             — injected below (M-24/F55): the child neither
+//   TSX_DISABLE_CACHE             — injected below (M-24/F55), for a child run
+//                                  from source: it neither
 //                                  reads nor writes tsx's on-disk transform
 //                                  cache, so a child with code execution
 //                                  cannot plant a module that the next child,
@@ -1133,13 +1135,20 @@ export class ChildSupervisor {
 // Wraps child_process.fork into a ParentLink. The forked process runs
 // child-entry.ts with the scrubbed env.
 
-// The gateway runs via tsx (no compile step — see agent-gateway/Dockerfile), so
-// the fork target is the .ts source and the child must load the tsx ESM hook via
-// execArgv, otherwise a plain node child cannot parse TypeScript.
-const CHILD_ENTRY_PATH = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "child-entry.ts",
-);
+// The image holds the child bundled into one file (`npm run build:child`), which
+// starts several times faster than the sources and shares nothing writable with
+// other children. Without a bundle (development, tests) the fork target is the
+// .ts source, which needs the tsx ESM hook.
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** The file to fork for a child and the node flags it needs. */
+export function childEntry(bundle = join(HERE, "../../dist/child-entry.mjs")): { path: string; execArgv: string[] } {
+  return existsSync(bundle)
+    ? { path: bundle, execArgv: [] }
+    : { path: join(HERE, "child-entry.ts"), execArgv: ["--import", "tsx"] };
+}
+
+const CHILD_ENTRY = childEntry();
 
 // ProcessChannel wraps a real ChildProcess as a Channel.
 export class ProcessChannel {
@@ -1170,12 +1179,12 @@ export class ProcessChannel {
   }
 }
 
-/** Production child factory: forks child-entry.ts with the scrubbed env via tsx and wraps the process as a ParentLink with removable per-run exit handlers. */
+/** Production child factory: forks the child entry with the scrubbed env and wraps the process as a ParentLink with removable per-run exit handlers. */
 export function defaultSpawnChild(opts: SpawnChildOptions): ParentLink {
-  const proc = fork(CHILD_ENTRY_PATH, [], {
+  const proc = fork(CHILD_ENTRY.path, [], {
     env: opts.env,
     serialization: "json",
-    execArgv: ["--import", "tsx"],
+    execArgv: CHILD_ENTRY.execArgv,
   });
   const channel = new ProcessChannel(proc);
   const link = new ParentLink(channel);
