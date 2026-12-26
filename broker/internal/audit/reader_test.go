@@ -738,3 +738,34 @@ func (c *listCountingStore) listLevel(ctx context.Context, prefix string) ([]str
 	c.fullListings++
 	return c.fakeStore.listLevel(ctx, prefix)
 }
+
+// TestReader_Query_PageEndsAtMidnight: an event is filed under the day it
+// occurred but ordered by its id, which is made a moment later. Around midnight
+// the next older id can therefore lie in the newer day, and a page that ends
+// there must not skip it.
+func TestReader_Query_PageEndsAtMidnight(t *testing.T) {
+	midnight := time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)
+	objects := map[string][]byte{}
+	add := func(id string, occurred time.Time) {
+		ev := &auditv1.AuditEvent{EventId: id, TenantId: "tenant1", EventType: "x", OccurredAt: timestamppb.New(occurred)}
+		objects[objectKey(ev)] = mustMarshalEvent(ev)
+	}
+	ms := fmt.Sprintf("%012x", midnight.Add(5*time.Millisecond).UnixMilli())
+	id := func(n int) string { return fmt.Sprintf("%s-%s-7000-8000-%012x", ms[:8], ms[8:], n) }
+	add(id(3), midnight.Add(-time.Millisecond)) // newest id, filed under the day before
+	add(id(2), midnight.Add(time.Millisecond))
+	add(id(1), midnight.Add(-2*time.Millisecond))
+	r := &Reader{store: &fakeStore{objects: objects}, logger: nopLogger()}
+
+	var got []string
+	for cursor, first := "", true; first || cursor != ""; first = false {
+		events, next, _, err := r.Query(context.Background(), "tenant1", QueryFilter{Limit: 1, Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, cursor = append(got, eventIDs(events)...), next
+	}
+	if want := []string{id(3), id(2), id(1)}; !slices.Equal(got, want) {
+		t.Errorf("paging gave %v, want %v", got, want)
+	}
+}
