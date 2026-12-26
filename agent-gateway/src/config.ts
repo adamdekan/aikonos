@@ -188,6 +188,10 @@ export interface Config {
   // and shape — a branch is the same kind of unattended bounded run. Compose-
   // surfaced at CP10.
   subagentBranchTimeoutMs: number;
+  // How long (ms) a web-console chat run goes on with no page connected, so a
+  // reload or a dropped connection can pick it up again (src/agui/live-runs.ts).
+  // 0: a run ends with its connection. Not compose-substituted.
+  detachedRunTtlMs?: number;
 }
 
 // Builds and validates a Config from a given env record. Throws with an
@@ -245,6 +249,7 @@ export function buildConfig(env: Record<string, string | undefined>): Config {
     memoryEmbedTimeoutMs: parsePositiveInt(env, "AIKONOS_MEMORY_EMBED_TIMEOUT_MS", "10000"),
     subagentMaxWidth: parsePositiveInt(env, "AIKONOS_GATEWAY_SUBAGENT_MAX_WIDTH", "3"),
     subagentBranchTimeoutMs: parsePositiveInt(env, "AIKONOS_GATEWAY_SUBAGENT_BRANCH_TIMEOUT_MS", "180000"),
+    detachedRunTtlMs: parseNonNegativeInt(env, "AIKONOS_GATEWAY_DETACHED_RUN_TTL_MS", "900000"),
   };
 }
 

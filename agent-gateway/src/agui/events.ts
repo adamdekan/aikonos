@@ -16,3 +16,5 @@ export const AIKONOS_SKILLS_LOADED = "aikonos.skills.loaded";
 export const AIKONOS_MEMORY_RECALLED = "aikonos.memory.recalled";
 export const AIKONOS_SUBAGENT_SPAWNED = "aikonos.subagent.spawned";
 export const AIKONOS_SUBAGENT_COMPLETED = "aikonos.subagent.completed";
+// The run was stopped on request (Stop, sign-out, a new message in the chat).
+export const AIKONOS_RUN_STOPPED = "aikonos.run.stopped";

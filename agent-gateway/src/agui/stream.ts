@@ -20,6 +20,8 @@ export interface AGUIStreamOptions {
   // Invoked at most once, the first time pendingBytes exceeds MAX_PENDING_BYTES.
   // The route wires this to destroy the connection.
   onOverflow?: () => void;
+  // Called with every event before it is written (the run's replay log).
+  record?: (event: Record<string, unknown>) => void;
   // Injectable ping interval — tests use short values instead of 15s.
   pingMs?: number;
 }
@@ -28,6 +30,7 @@ export class AGUIStream {
   private readonly enc = new EventEncoder();
   private textMsgId: string | null = null;
   private readonly onOverflow?: () => void;
+  private readonly record?: (event: Record<string, unknown>) => void;
   private readonly pingTimer: ReturnType<typeof setInterval>;
   private pendingBytes = 0;
   private overflowed = false;
@@ -39,6 +42,7 @@ export class AGUIStream {
     opts: AGUIStreamOptions = {},
   ) {
     this.onOverflow = opts.onOverflow;
+    this.record = opts.record;
     this.out.write(`retry: ${RETRY_MS}\n\n`);
     this.pingTimer = setInterval(() => this.out.write(": ping\n\n"), opts.pingMs ?? PING_MS);
   }
@@ -54,6 +58,7 @@ export class AGUIStream {
   }
 
   private send(event: Record<string, unknown>): void {
+    this.record?.(event);
     const chunk = this.enc.encode(event as never);
     const ok = this.out.write(chunk);
     if (!ok) {

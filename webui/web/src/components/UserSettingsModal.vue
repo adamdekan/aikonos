@@ -13,6 +13,7 @@ import { useUserStore } from "../store/user.js";
 import { useThemeStore } from "../store/theme.js";
 import { usePrefsStore, MAX_CHAT_INSTRUCTIONS_CHARS } from "../store/prefs.js";
 import { logout } from "../auth/oidc.js";
+import { stopRuns } from "../api/chatRuns.js";
 import { listMyAgents, getDefaultAgent, setDefaultAgent } from "../api/agents.js";
 import { useToast } from "./ui/useToast.js";
 
@@ -83,6 +84,9 @@ watch(activeCategory, (cat) => {
 
 async function handleSignOut() {
   userStore.clear();
+  // Answers no longer end with the page, so sign-out ends them. An unreachable
+  // gateway must not hold up the sign-out itself.
+  await Promise.race([stopRuns().catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   await logout();
 }
 </script>

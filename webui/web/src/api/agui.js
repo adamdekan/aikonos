@@ -10,7 +10,7 @@ import { getAccessToken } from "../auth/oidc.js";
 import { noteAuthFailure } from "./client.js";
 
 export async function runAgui(
-  { prompt, threadId, agentId, history, signal, skillName, userInstructions, sessionId, envelopeId },
+  { prompt, threadId, agentId, history, signal, skillName, userInstructions, sessionId, envelopeId, resumable },
   handlers = {},
   fetchFn = fetch,
   getTokenFn = getAccessToken,
@@ -35,7 +35,7 @@ export async function runAgui(
         "Authorization": `Bearer ${token}`,
         ...extraHeaders,
       },
-      body: JSON.stringify({ prompt, threadId: usedThreadId, agentId: agentId || undefined, history: (Array.isArray(history) && history.length > 0) ? history : undefined, ...(skillName ? { skillName } : {}), ...(userInstructions ? { userInstructions } : {}), ...(sessionId ? { session_id: sessionId } : {}), ...(envelopeId ? { envelopeId } : {}) }),
+      body: JSON.stringify({ prompt, threadId: usedThreadId, agentId: agentId || undefined, history: (Array.isArray(history) && history.length > 0) ? history : undefined, ...(skillName ? { skillName } : {}), ...(userInstructions ? { userInstructions } : {}), ...(sessionId ? { session_id: sessionId } : {}), ...(envelopeId ? { envelopeId } : {}), ...(resumable ? { resumable: true } : {}) }),
       signal,
     });
   } catch (err) {
@@ -68,14 +68,29 @@ export async function runAgui(
     return usedThreadId;
   }
 
+  await readRunStream(resp, handlers, { signal });
+  return usedThreadId;
+}
+
+// The gateway sends this comment once it has replayed a run's earlier events.
+const REPLAY_END = ": replay-end";
+
+// Reads a run's event stream to its end and dispatches each event. Returns
+// quietly on an abort, throws when the connection breaks.
+// replay: the stream starts with the run's earlier events. They are applied in
+// one step, after handlers.onReplay, so the page never shows a half-built answer.
+export async function readRunStream(resp, handlers, { signal, replay = false } = {}) {
   const reader = resp.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
+  let held = replay ? [] : null;
 
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      // Pings count: they are what tells a quiet run from a dead connection.
+      handlers.onActivity?.();
       buf += dec.decode(value, { stream: true });
 
       // Events are delimited by double newline.
@@ -83,6 +98,12 @@ export async function runAgui(
       while ((i = buf.indexOf("\n\n")) >= 0) {
         const block = buf.slice(0, i);
         buf = buf.slice(i + 2);
+        if (held && block === REPLAY_END) {
+          handlers.onReplay?.();
+          for (const ev of held) dispatch(ev, handlers);
+          held = null;
+          continue;
+        }
         const line = block.split("\n").find(l => l.startsWith("data:"));
         if (!line) continue;
         let ev;
@@ -91,7 +112,8 @@ export async function runAgui(
         } catch {
           continue;
         }
-        dispatch(ev, handlers);
+        if (held) held.push(ev);
+        else dispatch(ev, handlers);
       }
     }
   } catch (err) {
@@ -99,18 +121,16 @@ export async function runAgui(
     // quietly (the fetch is already aborted; the gateway drops the connection).
     if (err?.name === "AbortError" || signal?.aborted) {
       Promise.resolve(reader.cancel?.()).catch(() => {});
-      return usedThreadId;
+      return;
     }
     throw err;
   }
-
-  return usedThreadId;
 }
 
 function dispatch(ev, h) {
   switch (ev.type) {
     case "RUN_STARTED":
-      h.onRunStarted?.();
+      h.onRunStarted?.({ runId: ev.runId });
       break;
     case "TEXT_MESSAGE_START":
       h.onTextStart?.();
@@ -141,6 +161,9 @@ function dispatch(ev, h) {
       } else if (ev.name === "aikonos.approval.resolved") {
         // AG-07: decided elsewhere (Inbox, another approver) or withdrawn.
         h.onApprovalResolved?.(ev.value);
+      } else if (ev.name === "aikonos.run.stopped") {
+        // Stopped in another tab, at sign-out, or by a newer message.
+        h.onStopped?.();
       } else if (ev.name === "aikonos.tool.error") {
         h.onToolError?.(ev.value);
       } else if (ev.name === "aikonos.user") {

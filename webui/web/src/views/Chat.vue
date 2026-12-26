@@ -58,7 +58,7 @@ const { maybeCreateSession, persistSessionMessages, initResume } = useSessionLif
   route, router, chatStore, sessionsStore, agentId, agentName, messages,
 });
 
-const { addUser, addAssistant, currentAssistant, findTool } = createMessageHelpers(messages, chatStore);
+const { addUser, currentAssistant, findTool } = createMessageHelpers(messages, chatStore);
 
 // Shared with useAguiRun (submit/runChat) — created here rather than inside either
 // composable to avoid a circular construction order (useDelegation needs draft +
@@ -86,14 +86,13 @@ const { pendingDelegation, cancelDelegate, confirmDelegate } = useDelegation({
   persist: () => chatStore.persist(),
 });
 
-const { running, textStreaming, stop, submit, editAndResend } = useAguiRun({
+const { running, textStreaming, reconnecting, stop, submit, editAndResend, resume, leave, retry } = useAguiRun({
   draft,
   messages,
   chatStore,
   threadId,
   agentId,
   addUser,
-  addAssistant,
   currentAssistant,
   findTool,
   onApprovalRequest,
@@ -109,8 +108,8 @@ const { running, textStreaming, stop, submit, editAndResend } = useAguiRun({
 
 // AG-07: a reload or a reopened session finds its open approvals in the
 // broker: each tool call that waited on one keeps its task id. The broker list
-// holds only requests this user may decide; a run gone with the reload is told
-// apart by the card when deciding.
+// holds only requests this user may decide; a run that is over is told apart by
+// the card when deciding.
 async function loadSessionApprovals() {
   const waiting = new Map();
   for (const m of messages.value) {
@@ -140,11 +139,14 @@ async function loadSessionApprovals() {
   }
 }
 
-// A switched or reloaded conversation shows its own approvals only.
+// A switched or reloaded conversation shows its own approvals only, and picks
+// up its own answer if one is still being written.
 watch(messages, () => {
+  leave();
   if (running.value) return;
   resetApprovals();
   loadSessionApprovals();
+  if (chatStore.activeSessionId) resume();
 });
 
 // ── per-message actions ───────────────────────────────────────────────────────
@@ -258,10 +260,21 @@ onMounted(async () => {
         :messages="messages"
         :running="running"
         :text-streaming="textStreaming"
+        :attention="approvals.length > 0"
         @reply="onReply"
         @edit="onEdit"
+        @retry="retry"
       >
         <ApprovalCard v-for="a in approvals" :key="a.toolCallId" :request="a" @done="removeApproval" />
+        <UAlert
+          v-if="reconnecting"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-wifi-off"
+          role="status"
+          description="Connection lost. Reconnecting…"
+          data-testid="chat-reconnecting"
+        />
       </MessageList>
       <!-- Personality editor modal -->
       <Modal :open="showSoulModal" title="Agent Personality" @close="showSoulModal = false">
