@@ -68,6 +68,8 @@ function makeRouter() {
   });
 }
 
+import { runAgui } from "../api/agui.js";
+
 describe("Chat.vue — sessionless navigation clears active session", () => {
   let router;
 
@@ -129,6 +131,7 @@ describe("Chat.vue — sessionless navigation clears active session", () => {
 
   it("a new chat puts its session id in the URL, so a reload reopens it", async () => {
     usePromptStore().set("hello");
+    runAgui.mockImplementationOnce(async (_req, handlers) => handlers.onFinished());
     await router.push("/chat?agent=a1");
     const w = mount(Chat, { global: { plugins: [router] } });
     await flushPromises();

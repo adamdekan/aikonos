@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
+import { readFileSync } from "node:fs";
 import { useChatStore } from "../store/chat.js";
 import Chat from "../views/Chat.vue";
 import ChatMessages from "../components/MessageList.vue";
@@ -45,12 +46,21 @@ describe("Chat.vue — runs outlive the connection", () => {
     setActivePinia(createPinia());
     vi.spyOn(console, "warn").mockImplementation(() => {});
     // posts/attaches: streams handed out in order. run: what a lookup finds.
-    net = { posts: [], attaches: [], run: null, down: false, stops: [], files: {}, calls: [] };
+    net = { posts: [], attaches: [], run: null, down: false, stops: [], files: {}, calls: [], writes: [], sent: [] };
     vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
       const path = String(url);
       net.calls.push(path);
       if (net.down) throw new TypeError("Failed to fetch");
-      if (path === "/agui") return net.posts.shift().response();
+      if (path === "/agui") {
+        net.sent.push({ ...JSON.parse(init.body), savedBefore: net.writes.at(-1)?.record });
+        return net.posts.shift().response();
+      }
+      if (path === "/api/files" && init.method === "POST") {
+        const { path: file, contentBase64 } = JSON.parse(init.body);
+        const record = JSON.parse(atob(contentBase64));
+        if (!file.endsWith("index.json")) net.writes.push({ file, record });
+        return json({});
+      }
       if (/^\/api\/chat-runs\/[^/]+\/stream$/.test(path)) return net.attaches.shift().response();
       if (path === "/api/chat-runs/stop") { net.stops.push(JSON.parse(init.body)); return json({ stopped: 1 }); }
       if (path.startsWith("/api/chat-runs?")) return json({ run: net.run });
@@ -292,5 +302,95 @@ describe("Chat.vue — runs outlive the connection", () => {
     expect(running()).toBe(false);
     expect(net.stops).toEqual([]);
     expect(answers().map((m) => m.text)).toEqual(["y"]);
+  });
+
+  // ── The server files the answer as well (agent-gateway/src/agui/answer.ts) ──
+
+  it("a message is in the session file, under the turn id it is sent with, before it is sent", async () => {
+    net.posts.push(stream(), stream());
+    await open();
+    await ask("first");
+    const [first] = net.sent;
+    expect(first.turnId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first.savedBefore.id).toBe(first.session_id);
+    expect(first.savedBefore.messages.at(-1)).toMatchObject({ role: "user", text: "first", open: first.turnId });
+
+    wrapper.findComponent(Composer).vm.$emit("stop");
+    await settle();
+    await ask("second");
+    const second = net.sent[1];
+    expect(second.turnId).not.toBe(first.turnId);
+    expect(second.savedBefore.messages.at(-1)).toMatchObject({ text: "second", open: second.turnId });
+    expect(second.savedBefore.messages[0].open).toBeUndefined();
+  });
+
+  it("builds the same answer from a run's events as the server does", async () => {
+    const fixture = JSON.parse(readFileSync("../../agent-gateway/test/fixtures/chat-answer.json", "utf8"));
+    const s = stream();
+    net.posts.push(s);
+    await open();
+    await ask("hello");
+    s.send(...fixture.events.map(frame));
+    await settle();
+    expect(net.writes.at(-1).record.messages).toEqual([{ role: "user", text: "hello" }, ...fixture.messages]);
+  });
+
+  it("a page that comes back after the run is forgotten takes the answer the server filed", async () => {
+    const first = stream();
+    net.posts.push(first);
+    await open();
+    await ask("hello");
+    first.send(started("r1"), text("par"));
+    await settle();
+    const { session_id: id } = net.sent[0];
+    const filed = [{ role: "user", text: "hello" }, { role: "assistant", text: "partial no more", tools: [], error: null, runId: "r1" }];
+    net.files[id] = { id, messages: filed };
+    const writes = net.writes.length;
+    first.drop();
+    await settle();
+    expect(running()).toBe(false);
+    expect(useChatStore().currentBuffer().messages).toEqual(filed);
+    expect(wrapper.text()).not.toContain("Connection lost");
+    expect(net.writes.length).toBe(writes);
+  });
+
+  it("losing the server never writes over the session, which may have the answer by then", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    const tick = async (ms) => { await vi.advanceTimersByTimeAsync(ms); };
+    const first = stream();
+    net.posts.push(first);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/chat", component: Chat }] });
+    await router.push("/chat");
+    wrapper = mount(Chat, { global: { plugins: [router] } });
+    await tick(10);
+    wrapper.findComponent(Composer).vm.$emit("update:modelValue", "hello");
+    await tick(1);
+    wrapper.findComponent(Composer).vm.$emit("submit");
+    await tick(10);
+    first.send(started("r1"));
+    await tick(10);
+    const uploads = () => fetch.mock.calls.filter(([url, init]) => url === "/api/files" && init?.method === "POST").length;
+    const before = uploads();
+    net.down = true;
+    first.drop();
+    await tick(90_000);
+    expect(wrapper.find("[data-testid='msg-retry']").text()).toContain("Reconnect");
+    expect(uploads()).toBe(before);
+
+    // Reconnect, long after: the run is forgotten, the answer is in the session.
+    net.down = false;
+    const id = net.sent[0].session_id;
+    net.files[id] = { id, messages: [{ role: "user", text: "hello" }, { role: "assistant", text: "filed", tools: [], error: null }] };
+    await wrapper.find("[data-testid='msg-retry']").trigger("click");
+    await tick(10);
+    expect(answers().map((m) => [m.text, m.error])).toEqual([["filed", null]]);
+  });
+
+  it("a run of another turn is not taken for this one, even with the same words", async () => {
+    net.files.s1 = saved([{ role: "user", text: "continue", open: "turn-2" }]);
+    net.run = { runId: "r1", status: "finished", prompt: "continue", turnId: "turn-1" };
+    await open("/chat?session=s1");
+    expect(net.attaches).toEqual([]);
+    expect(wrapper.text()).toContain("Connection lost");
   });
 });

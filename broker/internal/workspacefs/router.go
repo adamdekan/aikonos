@@ -228,6 +228,19 @@ func (r *Router) ReadVerified(ctx context.Context, tenant, user, rel string) (da
 	return r.Local.ReadVerified(ctx, tenant, user, rel)
 }
 
+// Update serves local paths only, like the reserved .agent/ tree it exists for:
+// a remote backend has no lock that would keep the read and the write together.
+func (r *Router) Update(ctx context.Context, tenant, user, rel string, change func([]byte) ([]byte, error)) error {
+	kind, err := r.route(ctx, tenant, user, rel)
+	if err != nil {
+		return err
+	}
+	if kind != KindLocal {
+		return fmt.Errorf("%w: only local files can be updated in place", ErrUnavailable)
+	}
+	return r.Local.Update(ctx, tenant, user, rel, change)
+}
+
 func (r *Router) Write(ctx context.Context, tenant, user, rel string, data []byte) (FileInfo, error) {
 	kind, err := r.route(ctx, tenant, user, rel)
 	if err != nil {

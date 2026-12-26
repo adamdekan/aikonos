@@ -9,7 +9,8 @@
 //     most MAX_DETACHED_PER_USER of them. Tool gating, approvals, spend caps and
 //     the LLM call budget are unchanged: they never depended on the connection.
 //
-// In memory, like ApprovalRegistry: a gateway restart ends the runs it held.
+// In memory, like ApprovalRegistry: a gateway restart ends the runs it held. An
+// ended run's answer is filed in its session record (answer.ts).
 import type { ServerResponse } from "node:http";
 import { EventType } from "@ag-ui/core";
 import { EventEncoder } from "@ag-ui/encoder";
@@ -47,6 +48,8 @@ export class LiveRun {
   replayable = true;
   logBytes = 0;
   unwatchedSince = 0;
+  /** Lets the ended run's answer be filed (AnswerSaver); absent: it is not. */
+  answerGrant?: string;
   private log: RunEvent[] = [];
   private readonly viewers = new Map<ServerResponse, { pending: number }>();
   private teardown: (() => void) | undefined;
@@ -57,8 +60,12 @@ export class LiveRun {
     readonly owner: RunOwner,
     readonly prompt: string,
     private readonly hooks: Hooks = {},
+    /** The user message this run answers, as the page that sent it named it. */
+    readonly turnId?: string,
   ) {}
 
+  /** What a viewer is replayed; empty once the run is no longer replayable. */
+  get events(): readonly RunEvent[] { return this.log; }
   get ended(): boolean { return this.status === "finished"; }
   get watched(): boolean { return this.viewers.size > 0; }
 
@@ -169,6 +176,8 @@ export interface LiveRunOptions {
   detachedTtlMs?: number;
   /** How long a finished run stays available for replay. */
   keepFinishedMs?: number;
+  /** Called once for every resumable run that ends and can still be replayed. */
+  onEnded?: (run: LiveRun) => void;
 }
 
 export class LiveRunRegistry {
@@ -177,10 +186,12 @@ export class LiveRunRegistry {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly detachedTtlMs: number;
   private readonly keepFinishedMs: number;
+  private readonly onEnded?: (run: LiveRun) => void;
 
   constructor(opts: LiveRunOptions = {}) {
     this.detachedTtlMs = opts.detachedTtlMs ?? DEFAULT_DETACHED_TTL_MS;
     this.keepFinishedMs = opts.keepFinishedMs ?? DEFAULT_KEEP_FINISHED_MS;
+    this.onEnded = opts.onEnded;
   }
 
   /**
@@ -188,7 +199,7 @@ export class LiveRunRegistry {
    * connection; without it (the Windows app, other clients) the run ends when
    * its connection closes, as it always did.
    */
-  open(runId: string, threadId: string, owner: RunOwner, prompt: string, resumable: boolean): LiveRun {
+  open(runId: string, threadId: string, owner: RunOwner, prompt: string, resumable: boolean, turnId?: string): LiveRun {
     if (!resumable || this.detachedTtlMs === 0) {
       const run: LiveRun = new LiveRun(runId, threadId, owner, prompt, { onUnwatched: () => run.end() });
       run.replayable = false;
@@ -199,7 +210,7 @@ export class LiveRunRegistry {
     const run: LiveRun = new LiveRun(runId, threadId, owner, prompt, {
       onUnwatched: () => this.unwatched(run),
       onEnd: () => this.ended(run),
-    });
+    }, turnId);
     this.runs.set(runId, run);
     return run;
   }
@@ -267,6 +278,7 @@ export class LiveRunRegistry {
       this.discard(run);
       return;
     }
+    this.onEnded?.(run);
     this.setTimer(run, setTimeout(() => this.discard(run), this.keepFinishedMs));
     const mine = this.ofOwner(run.owner).filter((r) => r.ended);
     for (const old of mine.slice(0, Math.max(0, mine.length - MAX_FINISHED_PER_USER))) this.discard(old);

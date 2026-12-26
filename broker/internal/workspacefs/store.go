@@ -772,6 +772,32 @@ func (s *Store) Write(ctx context.Context, tenant, user, rel string, data []byte
 		return FileInfo{}, fmt.Errorf("%w: %d bytes", ErrTooLarge, int64(MaxFileBytes))
 	}
 	defer s.lockUser(tenant, user)()
+	return s.writeLocked(tenant, user, rel, data)
+}
+
+// Update rewrites an existing file from its current content with no other
+// write by the same user in between. change returns the new content, or nil to
+// leave the file alone. A missing file is fs.ErrNotExist, never created. The
+// read verifies and the write signs a session record, as Read and Write do.
+func (s *Store) Update(ctx context.Context, tenant, user, rel string, change func([]byte) ([]byte, error)) error {
+	defer s.lockUser(tenant, user)()
+	data, _, _, err := s.readAndVerify(tenant, user, rel)
+	if err != nil {
+		return err
+	}
+	next, err := change(data)
+	if err != nil || next == nil {
+		return err
+	}
+	if int64(len(next)) > MaxFileBytes {
+		return fmt.Errorf("%w: %d bytes", ErrTooLarge, int64(MaxFileBytes))
+	}
+	_, err = s.writeLocked(tenant, user, rel, next)
+	return err
+}
+
+// writeLocked is Write past its size check. Caller holds lockUser.
+func (s *Store) writeLocked(tenant, user, rel string, data []byte) (FileInfo, error) {
 	clean, isSession, err := s.resolveSession(tenant, user, rel)
 	if err != nil {
 		return FileInfo{}, err

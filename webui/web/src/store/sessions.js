@@ -68,10 +68,10 @@ export const useSessionsStore = defineStore("sessions", () => {
     loading.value = true;
     try {
       await migrateLegacySessions();
-      const [manifest, fileList] = await Promise.all([
-        readManifest(),
-        listSessionFiles(),
-      ]);
+      // No session files (a new user): nothing for a manifest to describe, and
+      // asking for one that is not there is a failed request.
+      const fileList = await listSessionFiles();
+      const manifest = fileList.length > 0 ? await readManifest() : [];
 
       const fileIds = new Set(
         fileList.map((f) => {

@@ -1,0 +1,54 @@
+{
+  "description": "One chat run's events and the transcript entries they make. Two builders are held to it: the gateway's (src/agui/answer.ts, test/answer.test.ts) and the web console's (webui/web/src/composables/useAguiRun.js, src/tests/chat-resume.test.js). A change to one that the other does not follow fails here.",
+  "runId": "run-1",
+  "events": [
+    { "type": "RUN_STARTED", "threadId": "th1", "runId": "run-1" },
+    { "type": "CUSTOM", "name": "aikonos.user", "value": { "user": "alice@example.com" } },
+    { "type": "CUSTOM", "name": "aikonos.skills.loaded", "value": { "skills": [{ "name": "reports", "description": "Reports", "status": "loaded" }] } },
+    { "type": "CUSTOM", "name": "aikonos.memory.recalled", "value": { "concepts": [{ "id": "c1", "scope": "user", "title": "Tone" }] } },
+    { "type": "TEXT_MESSAGE_START", "messageId": "m1", "role": "assistant" },
+    { "type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "Let me look. " },
+    { "type": "TEXT_MESSAGE_END", "messageId": "m1" },
+    { "type": "TOOL_CALL_START", "toolCallId": "t1", "toolCallName": "web.fetch", "toolDescription": "Fetches a page" },
+    { "type": "TOOL_CALL_ARGS", "toolCallId": "t1", "delta": "{\"url\":\"https://example.com\"}" },
+    { "type": "TOOL_CALL_END", "toolCallId": "t1" },
+    { "type": "TOOL_CALL_RESULT", "messageId": "m2", "toolCallId": "t1", "content": "page", "role": "tool" },
+    { "type": "TOOL_CALL_START", "toolCallId": "t2", "toolCallName": "doc.read" },
+    { "type": "TOOL_CALL_ARGS", "toolCallId": "t2", "delta": "{}" },
+    { "type": "TOOL_CALL_END", "toolCallId": "t2" },
+    { "type": "TOOL_CALL_RESULT", "messageId": "m3", "toolCallId": "t2", "content": "no such file", "role": "tool" },
+    { "type": "CUSTOM", "name": "aikonos.tool.error", "value": { "toolCallId": "t2", "content": "no such file" } },
+    { "type": "CUSTOM", "name": "aikonos.subagent.spawned", "value": { "index": 0, "task": "A", "role": "researcher" } },
+    { "type": "CUSTOM", "name": "aikonos.subagent.spawned", "value": { "index": 1, "task": "B" } },
+    { "type": "CUSTOM", "name": "aikonos.subagent.completed", "value": { "index": 1, "task": "B", "ok": false, "failure": "timeout", "cost": 0.5 } },
+    { "type": "CUSTOM", "name": "aikonos.subagent.completed", "value": { "index": 0, "task": "A", "role": "researcher", "ok": true, "cost": 1 } },
+    { "type": "CUSTOM", "name": "aikonos.subagent.spawned", "value": { "index": 0, "task": "C" } },
+    { "type": "TEXT_MESSAGE_START", "messageId": "m4", "role": "assistant" },
+    { "type": "TEXT_MESSAGE_CONTENT", "messageId": "m4", "delta": "Here is <b>the</b> " },
+    { "type": "TEXT_MESSAGE_CONTENT", "messageId": "m4", "delta": "answer." },
+    { "type": "TEXT_MESSAGE_END", "messageId": "m4" },
+    { "type": "RUN_ERROR", "message": "ran out of budget" }
+  ],
+  "messages": [
+    { "role": "skills", "skills": [{ "name": "reports", "description": "Reports", "status": "loaded" }] },
+    { "role": "memory", "concepts": [{ "id": "c1", "scope": "user", "title": "Tone" }] },
+    {
+      "role": "subagents",
+      "branches": [
+        { "index": 0, "task": "A", "role": "researcher", "status": "ok", "cost": 1 },
+        { "index": 1, "task": "B", "role": null, "status": "failure", "cost": 0.5, "failure": "timeout" }
+      ]
+    },
+    { "role": "subagents", "branches": [{ "index": 0, "task": "C", "role": null, "status": "running", "cost": 0 }] },
+    {
+      "role": "assistant",
+      "text": "Let me look. Here is <b>the</b> answer.",
+      "tools": [
+        { "id": "t1", "name": "web.fetch", "description": "Fetches a page", "argsJson": "{\"url\":\"https://example.com\"}", "result": "page", "isError": false, "done": true },
+        { "id": "t2", "name": "doc.read", "argsJson": "{}", "result": "no such file", "isError": true, "done": true }
+      ],
+      "error": "ran out of budget",
+      "runId": "run-1"
+    }
+  ]
+}

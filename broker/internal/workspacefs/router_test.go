@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"strings"
 	"testing"
@@ -141,6 +142,36 @@ func TestRouter_ReservedPrefixAlwaysLocal_PrefsNeverConsulted(t *testing.T) {
 				t.Fatalf("Remote must never be called for reserved path %q: %v", p, remote.calls)
 			}
 		})
+	}
+}
+
+// Update holds a local lock, so it serves the reserved tree and refuses a file
+// that lives on the remote backend.
+func TestRouter_UpdateIsLocalOnly(t *testing.T) {
+	remote := &fakeBackend{enabled: true}
+	r := &Router{Local: New(t.TempDir()), Remote: remote, Prefs: &countingPrefs{kind: KindOneDrive}}
+	ctx := context.Background()
+	if _, err := r.Write(ctx, tenant, user, "Skills/demo/SKILL.md", []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	add := func(b []byte) ([]byte, error) { return append(b, 'b'), nil }
+	if err := r.Update(ctx, tenant, user, "Skills/demo/SKILL.md", add); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Update(ctx, tenant, user, "Skills/demo/SKILL.md", func([]byte) ([]byte, error) { return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := r.Read(ctx, tenant, user, "Skills/demo/SKILL.md"); err != nil || string(got) != "ab" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if err := r.Update(ctx, tenant, user, "Skills/none/SKILL.md", add); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing file: %v", err)
+	}
+	if err := r.Update(ctx, tenant, user, "report.txt", add); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("remote file: %v", err)
+	}
+	if len(remote.calls) != 0 {
+		t.Fatalf("remote was called: %v", remote.calls)
 	}
 }
 

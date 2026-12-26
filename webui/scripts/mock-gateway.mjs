@@ -34,6 +34,10 @@ const server = createServer((req, res) => {
   req.on("end", () => {
     const url = req.url.split("?")[0];
 
+    if (req.method === "GET" && url === "/user/access") {
+      return send(res, 200, { tenantAdmin: true });
+    }
+
     if (req.method === "GET" && url === "/admin/assignments") {
       return send(res, 200, { tuples: [], principals: [], fgaEnabled: true, warnings: [] });
     }

@@ -136,6 +136,15 @@ export function useSessionLifecycle({ route, router, chatStore, sessionsStore, a
     }
   }
 
+  // The messages the active session has in its file, or null. Waits for this
+  // page's own writes first.
+  async function readSavedMessages() {
+    const id = chatStore.activeSessionId;
+    if (!id) return null;
+    await writing;
+    return (await sessionsStore.loadMessages(id))?.messages ?? null;
+  }
+
   // Load a session's messages into the live buffer. Shared by the mount path and the
   // route-watcher: navigating between sessions reuses this component instance (no remount),
   // so the watcher is what re-resumes on a query change — without it the view keeps showing
@@ -197,6 +206,7 @@ export function useSessionLifecycle({ route, router, chatStore, sessionsStore, a
   return {
     maybeCreateSession,
     persistSessionMessages,
+    readSavedMessages,
     resumeFromQuery,
     initResume,
   };

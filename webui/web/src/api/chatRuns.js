@@ -4,7 +4,7 @@ import { get, post, noteAuthFailure } from "./client.js";
 import { readRunStream } from "./agui.js";
 import { getAccessToken } from "../auth/oidc.js";
 
-// The caller's most recent run in this chat: { runId, status, prompt } or null.
+// The caller's most recent run in this chat: { runId, status, prompt, turnId } or null.
 export async function findRun(threadId) {
   const r = await get(`/chat-runs?threadId=${encodeURIComponent(threadId)}`);
   if (r?.forbidden) throw Object.assign(new Error(r.error || "forbidden"), { status: 403 });

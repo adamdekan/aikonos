@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/adamdekan/aikonos/broker/internal/auth"
+	brokerv1 "github.com/adamdekan/aikonos/gen/go/broker/v1"
 )
 
 // callerIdentity resolves the (tenant, user) a north-bound call acts on, binding
@@ -102,4 +103,19 @@ func (s *BrokerService) requireTenantAdmin(ctx context.Context, user string) err
 		return status.Error(codes.PermissionDenied, "tenant admin required")
 	}
 	return nil
+}
+
+// GetMyAccess tells the caller whether requireTenantAdmin would admit them. The
+// web console asks on every page load, so a "no" is an answer here, not an
+// audited denial.
+func (s *BrokerService) GetMyAccess(ctx context.Context, req *brokerv1.GetMyAccessRequest) (*brokerv1.GetMyAccessResponse, error) {
+	_, user, err := s.callerIdentity(ctx, req.TenantId, req.UserId)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := s.deps.Policy.CheckFGA(ctx, "user:"+user, "admin", s.fgaTenantObject())
+	if err != nil {
+		return nil, status.Error(codes.Internal, "authorization check failed")
+	}
+	return &brokerv1.GetMyAccessResponse{TenantAdmin: ok}, nil
 }

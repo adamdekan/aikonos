@@ -88,6 +88,7 @@ type scheduledRunStore interface {
 type workspaceFS interface {
 	workspacefs.Backend
 	ReadVerified(ctx context.Context, tenant, user, rel string) (data []byte, modTime time.Time, legacy bool, err error)
+	Update(ctx context.Context, tenant, user, rel string, change func([]byte) ([]byte, error)) error
 }
 
 var (

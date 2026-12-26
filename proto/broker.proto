@@ -249,6 +249,10 @@ service BrokerService {
   rpc GetMyDefaultAgent(GetMyDefaultAgentRequest) returns (MyDefaultAgent);
   rpc SetMyDefaultAgent(SetMyDefaultAgentRequest) returns (MyDefaultAgent);
 
+  // What the caller may do in this tenant, for showing or hiding admin views.
+  // A plain answer, not a denial: every admin RPC still checks for itself.
+  rpc GetMyAccess(GetMyAccessRequest) returns (GetMyAccessResponse);
+
   // Read/write the SOUL (personality markdown) for a named agent.
   // Caller must be the agent's owner_user or a tenant admin.
   rpc GetAgentSoul(GetAgentSoulRequest) returns (GetAgentSoulResponse);
@@ -665,6 +669,13 @@ service SandboxService {
   // GetPersonalSkillSouth. SPIFFE-gated to the agent-gateway identity.
   // NotFound for a missing skill, an ungranted user, or an unknown path.
   rpc GetPersonalSkillFileSouth(GetPersonalSkillFileSouthRequest) returns (GetPersonalSkillFileSouthResponse);
+
+  // Gateway files a finished chat answer in its owner's session record, so it
+  // is there when no page was open to write it. SPIFFE-gated to the
+  // agent-gateway identity. The answer grant names the one session and turn it
+  // may complete, and it completes that turn at most once; it never creates a
+  // session or changes an earlier message.
+  rpc SaveChatAnswer(SaveChatAnswerRequest) returns (SaveChatAnswerResponse);
 }
 
 // ── Task types ────────────────────────────────────────────────────────────────
@@ -1877,6 +1888,9 @@ message GetMyDefaultAgentRequest { string tenant_id = 1; string user_id = 2; }
 message SetMyDefaultAgentRequest { string tenant_id = 1; string user_id = 2; string agent_id = 3; }
 message MyDefaultAgent           { string agent_id = 1; } // "" = tenant default agent
 
+message GetMyAccessRequest  { string tenant_id = 1; string user_id = 2; }
+message GetMyAccessResponse { bool tenant_admin = 1; }
+
 message ResolveRunAgentRequest  { string tenant_id = 1; string user_id = 2; string agent_id = 3; }
 message ResolveRunAgentResponse { string agent_id = 1; bool is_default = 2; } // is_default: the tenant default agent
 
@@ -2895,13 +2909,34 @@ message BeginWorkflowRunResponse {
 }
 
 // MintSessionGrantRequest: tenant_id/user_id may only echo the OIDC identity.
+// session_id/turn_id (both UUIDs, both or neither) name the chat session and the
+// user message this run answers, and ask for an answer_grant as well.
 message MintSessionGrantRequest {
-  string tenant_id = 1;
-  string user_id   = 2;
+  string tenant_id  = 1;
+  string user_id    = 2;
+  string session_id = 3;
+  string turn_id    = 4;
 }
 
 message MintSessionGrantResponse {
   string owner_grant = 1; // broker-minted HMAC grant (kind=interactive), GatewayGrantTTL
+  // Broker-minted HMAC grant (kind=answer) that SaveChatAnswer, and nothing
+  // else, accepts. It outlives the bearer: an answer may finish after it.
+  string answer_grant = 2;
+}
+
+// SaveChatAnswerRequest: the user, the session and the turn all come from
+// answer_grant. messages is a JSON array of the answer's transcript entries.
+message SaveChatAnswerRequest {
+  string tenant_id    = 1;
+  string answer_grant = 2;
+  bytes  messages     = 3;
+}
+
+// saved is false when there was nothing to complete: the turn already has its
+// answer (the open page wrote it), was edited away, or the session is deleted.
+message SaveChatAnswerResponse {
+  bool saved = 1;
 }
 
 // ── Workflow self-improvement RPC types (CP6b) ────────────────────────────────
