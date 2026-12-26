@@ -75,7 +75,7 @@ const baseCfg: Config = {
   externalCorsOrigins: [],
   externalRateLimit: 60,
   threadTtlMs: 1800000,
-  maxChildren: 32,
+  maxChildren: 32, childQueueMs: 0,
   childTtlMs: 1800000,
   natsUrl: "nats://nats:4222",
   auditSubject: "aikonos.audit.>",

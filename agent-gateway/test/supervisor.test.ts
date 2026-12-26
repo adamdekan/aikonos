@@ -2841,3 +2841,66 @@ test("run() on a child that already left the pool rejects instead of waiting for
   await assert.rejects(rig.supervisor.run(h, { runId: "r", threadId: "t", text: "hi" }, () => {}), /send your message again/);
   rig.supervisor.dispose();
 });
+
+// ── Waiting for a slot ────────────────────────────────────────────────────────
+
+test("queue: a chat waits for a busy child to finish, first come first served", async () => {
+  const rig = makeTestRig({ keying: "per-user", maxChildren: 1, queueMs: 5_000 });
+  const spawnFor = (user: string) => rig.supervisor.getOrSpawn(rig.supervisor.keyFor(makeIdentity(user)), makeIdentity(user));
+  const finish = async (h: ChildHandle, i: number) => {
+    const run = rig.supervisor.run(h, { runId: `r${i}`, threadId: "t", text: "hi" }, () => {});
+    rig.spawnRecords[i]!.child.childLink.send({ kind: "done", runId: `r${i}` });
+    await run;
+  };
+  const a = await spawnFor("q-a");
+  const order: string[] = [];
+  const b = spawnFor("q-b").then((h) => (order.push("b"), h));
+  const c = spawnFor("q-c").then((h) => (order.push("c"), h));
+  await flushAsync();
+  assert.deepEqual(order, [], "both wait while the only child is busy");
+  assert.equal(rig.spawnRecords.length, 1);
+
+  await finish(a, 0);
+  const hb = await b;
+  await flushAsync();
+  assert.deepEqual(order, ["b"], "the first in line gets the slot, the second still waits");
+  await finish(hb, 1);
+  await c;
+  assert.deepEqual(order, ["b", "c"]);
+  assert.equal(rig.spawnRecords.length, 3);
+  rig.supervisor.dispose();
+});
+
+test("queue: gives up after queueMs, and a crash or failed spawn lets the next one in", async () => {
+  const rig = makeTestRig({ keying: "per-user", maxChildren: 1, queueMs: 40 });
+  const spawnFor = (user: string) => rig.supervisor.getOrSpawn(rig.supervisor.keyFor(makeIdentity(user)), makeIdentity(user));
+  await spawnFor("t-a");
+  await assert.rejects(spawnFor("t-b"), GatewayOverloadError);
+
+  const waiting = spawnFor("t-c");
+  await flushAsync();
+  rig.spawnRecords[0]!.child.simulateExit();
+  assert.equal((await waiting).userId, "t-c");
+  rig.supervisor.dispose();
+});
+
+test("queue: one member cannot fill it, and dispose refuses whoever waits", async () => {
+  const rig = makeTestRig({ keying: "per-user", maxChildren: 2, queueMs: 5_000 }); // share = 1
+  const spawnFor = (user: string, agent: string) => {
+    const i = makeIdentity(user, agent);
+    return rig.supervisor.getOrSpawn(rig.supervisor.keyFor(i), i);
+  };
+  await spawnFor("f-a", "x");
+  await spawnFor("f-b", "x");
+  await assert.rejects(spawnFor("f-a", "y"), BranchQuotaError, "over the share: refused at once, not queued");
+  const waiting = spawnFor("f-c", "x");
+  await assert.rejects(spawnFor("f-c", "y"), BranchQuotaError);
+  // Branches never wait: the chat they belong to holds a slot itself.
+  await assert.rejects(
+    rig.supervisor.withEphemeralChild("branch-key", makeIdentity("f-d"), async () => {}),
+    GatewayOverloadError,
+  );
+  const refused = assert.rejects(waiting, GatewayOverloadError);
+  rig.supervisor.dispose();
+  await refused;
+});

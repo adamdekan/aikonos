@@ -132,8 +132,11 @@ export interface Config {
   threadTtlMs: number;
   // ChildSupervisor pool cap and idle-eviction TTL (ms). Consumed by
   // src/ipc/supervisor.ts via the injected SupervisorConfig override — env is
-  // no longer read directly at that layer (F26).
-  maxChildren: number;
+  // no longer read directly at that layer (F26). maxChildren undefined = "auto":
+  // as many as the container's limits allow (src/ipc/capacity.ts).
+  maxChildren?: number | undefined;
+  // How long a chat may wait for a free child when all are busy. 0 = refuse at once.
+  childQueueMs: number;
   childTtlMs: number;
   // NATS url for the audit consumer (src/audit/stream.ts). Preserves the
   // legacy NATS_URL fallback; an explicit empty string disables the consumer.
@@ -229,7 +232,10 @@ export function buildConfig(env: Record<string, string | undefined>): Config {
     externalBaseUrl: get(env, "AIKONOS_EXTERNAL_BASE_URL", "").trim().replace(/\/+$/, ""),
     connectorsRedirectUri: get(env, "AIKONOS_CONNECTORS_REDIRECT_URI", "").trim(),
     threadTtlMs: parsePositiveInt(env, "AIKONOS_GATEWAY_THREAD_TTL_MS", "1800000"),
-    maxChildren: parsePositiveInt(env, "AIKONOS_GATEWAY_MAX_CHILDREN", "32"),
+    maxChildren: ["", "auto"].includes(env["AIKONOS_GATEWAY_MAX_CHILDREN"] ?? "auto")
+      ? undefined
+      : parsePositiveInt(env, "AIKONOS_GATEWAY_MAX_CHILDREN", ""),
+    childQueueMs: parseNonNegativeInt(env, "AIKONOS_GATEWAY_QUEUE_MS", "10000"),
     childTtlMs: parsePositiveInt(env, "AIKONOS_GATEWAY_CHILD_TTL_MS", "1800000"),
     // NATS_URL is the legacy fallback name; AIKONOS_NATS_URL takes precedence.
     // An explicit empty string at either level is preserved (disables the

@@ -652,13 +652,14 @@ services:
     # read_only:true + the tmpfs below already cover it — the child writes only to
     # /tmp (Node scratch), which the existing 128m tmpfs covers.
     # Phase 3 (per-user child pool, live): children keyed by (tenantId,userId,agentId)
-    # via AIKONOS_GATEWAY_CHILD_KEYING=per-user. Pool capped at 8 children
-    # (AIKONOS_GATEWAY_MAX_CHILDREN=8). Sizing: parent ~400 MB + 8 children × ~300 MB
-    # ≈ 2.8 GB; 4g gives headroom for burst + egress proxy. Code default remains
-    # "single" (safe for tests/CLI); production mode = compose env "per-user".
-    # The verify script measures the real pid/thread count at runtime to confirm
-    # headroom under pids_limit:512.
-    mem_limit: 4g
+    # via AIKONOS_GATEWAY_CHILD_KEYING=per-user. Every chat being answered needs a
+    # child. The gateway works out how many fit from the three limits below (18
+    # with these) and logs the number as "agent process limit" at start. For more
+    # chats at once raise them: about 180 MB of memory and 14 pids per chat, one
+    # CPU per 16. Code default for keying remains "single" (safe for tests/CLI).
+    mem_limit: ${AIKONOS_GATEWAY_MEM_LIMIT:-4g}
+    pids_limit: ${AIKONOS_GATEWAY_PIDS_LIMIT:-512}
+    cpus: "${AIKONOS_GATEWAY_CPUS:-2}"
     # read_only rootfs (H2 tier 2): the parent's tsx writes compiled module cache to
     # /tmp/tsx-<uid>/, a RAM-backed tmpfs so a compromised gateway can't
     # persist payloads to the image filesystem. (The image has no npm.)
@@ -716,15 +717,16 @@ services:
       AIKONOS_EXTERNAL_BASE_URL:     ${AIKONOS_EXTERNAL_BASE_URL:-}
       AIKONOS_CONNECTORS_REDIRECT_URI: ${AIKONOS_CONNECTORS_REDIRECT_URI:-}
       # H3 Phase 3 (live): per-user child pool is production mode. Code default is
-      # "single" (safe for tests/CLI); compose sets "per-user" here. Cap 8 = parent
-      # ~400 MB + 8 × ~300 MB ≈ 2.8 GB, within mem_limit:4g. Raise MAX_CHILDREN
-      # only after verifying pids_limit:512 still holds for the pod count.
+      # "single" (safe for tests/CLI); compose sets "per-user" here. MAX_CHILDREN
+      # "auto" follows the container's limits above; a number overrides it.
+      # QUEUE_MS is how long a chat waits for a free child when all are busy.
       AIKONOS_GATEWAY_CHILD_KEYING:  ${AIKONOS_GATEWAY_CHILD_KEYING:-per-user}
       AIKONOS_GATEWAY_CHILD_TTL_MS:  ${AIKONOS_GATEWAY_CHILD_TTL_MS:-1800000}
-      AIKONOS_GATEWAY_MAX_CHILDREN:  ${AIKONOS_GATEWAY_MAX_CHILDREN:-8}
+      AIKONOS_GATEWAY_MAX_CHILDREN:  ${AIKONOS_GATEWAY_MAX_CHILDREN:-auto}
+      AIKONOS_GATEWAY_QUEUE_MS:      ${AIKONOS_GATEWAY_QUEUE_MS:-10000}
       # spawn_subagents fan-out: width bounds concurrent branch children per
       # call, timeout bounds each branch's wall clock. Keep width meaningfully
-      # below MAX_CHILDREN above (8 here) — one fan-out at width==MAX_CHILDREN
+      # below MAX_CHILDREN above — one fan-out at width==MAX_CHILDREN
       # would consume the entire interactive child pool.
       AIKONOS_GATEWAY_SUBAGENT_MAX_WIDTH:          ${AIKONOS_GATEWAY_SUBAGENT_MAX_WIDTH:-3}
       AIKONOS_GATEWAY_SUBAGENT_BRANCH_TIMEOUT_MS:  ${AIKONOS_GATEWAY_SUBAGENT_BRANCH_TIMEOUT_MS:-180000}

@@ -14,6 +14,7 @@ import { GovernanceBridge } from "./broker/governance";
 import { ApprovalRegistry } from "./agui/hitl";
 import { productionResolver } from "./auth/verify.js";
 import { startScheduler } from "./scheduler/ticker";
+import { childCapacity, containerLimits } from "./ipc/capacity.js";
 import { ChildSupervisor, defaultSpawnChild } from "./ipc/supervisor.js";
 import { resolveProviderCredentials } from "./pi/session.js";
 import { EgressProxy } from "./llm/egress-proxy.js";
@@ -92,6 +93,16 @@ const supervisorDeps: SupervisorDeps = {
   },
 };
 
+const capacity = childCapacity(containerLimits());
+const maxChildren = cfg.maxChildren ?? capacity.maxChildren;
+log.info(
+  { maxChildren, setBy: cfg.maxChildren === undefined ? capacity.limitedBy : "AIKONOS_GATEWAY_MAX_CHILDREN", fits: capacity.maxChildren },
+  "agent process limit",
+);
+if (maxChildren > capacity.maxChildren) {
+  log.warn({ maxChildren, fits: capacity.maxChildren, limitedBy: capacity.limitedBy }, "AIKONOS_GATEWAY_MAX_CHILDREN is more than this container can hold");
+}
+
 // Explicit type annotation (not inferred): the BridgeFactory closure below
 // references `supervisor` before this declaration finishes evaluating, which
 // is fine at runtime (the closure only runs at fork time, long after this
@@ -121,7 +132,7 @@ const supervisor: ChildSupervisor = new ChildSupervisor(
   // provider with no key, or an empty env fallback key, throws instead of
   // silently degrading into a broken config — see resolveProviderCredentials.
   (identity, agentSpec) => resolveProviderCredentials(cfg, clients.south, identity.tenantId, agentSpec),
-  { maxChildren: cfg.maxChildren, childTtlMs: cfg.childTtlMs },
+  { maxChildren, childTtlMs: cfg.childTtlMs, queueMs: cfg.childQueueMs },
 );
 
 // Shared OIDC verify options; the JWKS set is cached at module scope inside

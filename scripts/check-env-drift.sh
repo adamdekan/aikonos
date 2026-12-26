@@ -131,6 +131,21 @@ ALLOWLIST=(
   "onprem:missing:AIKONOS_TOOLPROXY_MCP_ALLOW_PRIVATE"
   "onprem:missing:AIKONOS_SIEM_OTLP_ENDPOINT"
   "onprem:missing:AIKONOS_SIEM_OTLP_AUTH_HEADER"
+
+  # Optional gateway sizing with working defaults on every variant, documented
+  # in docs/OPS-RUNBOOK.md ("More chats at once").
+  "local:missing:AIKONOS_GATEWAY_MEM_LIMIT"
+  "local:missing:AIKONOS_GATEWAY_PIDS_LIMIT"
+  "local:missing:AIKONOS_GATEWAY_CPUS"
+  "local:missing:AIKONOS_GATEWAY_QUEUE_MS"
+  "azure:missing:AIKONOS_GATEWAY_MEM_LIMIT"
+  "azure:missing:AIKONOS_GATEWAY_PIDS_LIMIT"
+  "azure:missing:AIKONOS_GATEWAY_CPUS"
+  "azure:missing:AIKONOS_GATEWAY_QUEUE_MS"
+  "onprem:missing:AIKONOS_GATEWAY_MEM_LIMIT"
+  "onprem:missing:AIKONOS_GATEWAY_PIDS_LIMIT"
+  "onprem:missing:AIKONOS_GATEWAY_CPUS"
+  "onprem:missing:AIKONOS_GATEWAY_QUEUE_MS"
 )
 
 is_allowlisted() {

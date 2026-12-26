@@ -295,6 +295,21 @@ export interface SupervisorConfig {
   // one (tenant, user) may hold at once. Absent = half of maxChildren (min 1),
   // so one member with many agents never takes the slots everyone else needs.
   maxChildrenPerUser?: number;
+  // How long getOrSpawn waits for a slot when every child is busy. 0 = no wait.
+  queueMs: number;
+}
+
+// Callers that may wait at once, per slot. Beyond that a wait is not going to
+// end in time, and each waiter holds an open request.
+const QUEUE_PER_SLOT = 4;
+
+// A getOrSpawn caller waiting for a slot. Settled exactly once, by pumpQueue,
+// its timer or dispose.
+interface Waiter {
+  key: string;
+  identity: Identity;
+  admitted: () => void;
+  refused: (err: Error) => void;
 }
 
 // maxChildren/childTtlMs are no longer read from process.env here (F26) — they
@@ -316,6 +331,7 @@ export function defaultSupervisorConfig(): SupervisorConfig {
     cbWindowMs: 10_000,
     cbBlockMs: 30_000,
     maxEphemeralPerUser: 4,
+    queueMs: 0,
   };
 }
 
@@ -361,6 +377,8 @@ export class ChildSupervisor {
   private readonly reserved = new Map<string, string>();
   // Spawns under way per key, so concurrent getOrSpawn callers share one child.
   private readonly inFlight = new Map<string, Promise<ChildHandle>>();
+  // Callers waiting for a slot, first come, first served.
+  private readonly waiting: Waiter[] = [];
   private readonly crashes = new Map<string, CrashRecord>();
   // F58: live branch children per `${tenantId} ${userId}`.
   private readonly ephemeralPerUser = new Map<string, number>();
@@ -403,8 +421,8 @@ export class ChildSupervisor {
   }
 
   // getOrSpawn returns an existing child for the key or forks a new one.
-  // Throws GatewayOverloadError when the cap is exceeded and no idle child
-  // can be evicted.
+  // Throws GatewayOverloadError when the cap is exceeded, no idle child can be
+  // evicted and none becomes free within queueMs.
   // agentSpec is optional — present for named-agent runs (/agui, ticker,
   // external) so the session plan honours the agent's skills and provider pin
   // (F203). Absent for a default-agent chat (the user's own grants).
@@ -478,7 +496,7 @@ export class ChildSupervisor {
 
     return this.tracked(key, async () => {
       this.checkCircuitBreaker(key);
-      await this.enforceCapBefore(key, identity);
+      await this.waitForSlot(key, identity);
       return this.spawn(key, identity, agentSpec);
     });
   }
@@ -568,7 +586,7 @@ export class ChildSupervisor {
       // it could never trip on a second attempt. For the same reason the crash
       // record onChildExit writes for this key is unreadable dead weight — dropped
       // below, or this.crashes would grow by one entry per branch ever spawned.
-      await this.enforceCapBefore(key, identity);
+      this.enforceCapBefore(key, identity);
       onAdmitted?.();
 
       // isSubagentBranch:true unconditionally — withEphemeralChild is the sole
@@ -626,6 +644,7 @@ export class ChildSupervisor {
     this.claims.delete(handle);
     handle.busy = false;
     handle.lastUsedAt = Date.now();
+    this.slotMayBeFree();
   }
 
   // run sends a prompt to the child, marks it busy for the duration, and routes
@@ -691,6 +710,7 @@ export class ChildSupervisor {
         // Another run on this child keeps it busy.
         handle.busy = runs.size > 0;
         handle.lastUsedAt = Date.now();
+        if (!handle.busy) this.slotMayBeFree();
         fn();
       };
 
@@ -741,6 +761,7 @@ export class ChildSupervisor {
 
   dispose(): void {
     clearInterval(this.reaper);
+    for (const w of this.waiting.splice(0)) w.refused(new GatewayOverloadError());
     for (const [key] of this.children) {
       this.evict(key, "supervisor dispose");
     }
@@ -868,6 +889,7 @@ export class ChildSupervisor {
       return await this.forkChild(key, identity, agentSpec, isSubagentBranch);
     } finally {
       this.reserved.delete(key);
+      this.slotMayBeFree(); // a failed spawn gives its slot back
     }
   }
 
@@ -1027,6 +1049,7 @@ export class ChildSupervisor {
 
     log.warn({ key }, "child exited — removing from pool");
     this.children.delete(key);
+    this.slotMayBeFree();
     handle.bridgeServer.dispose();
     this.proxy.unregister(handle.proxyToken);
 
@@ -1052,6 +1075,68 @@ export class ChildSupervisor {
     }
   }
 
+  // waitForSlot is enforceCapBefore for the pooled path: when every child is
+  // busy it waits its turn for up to queueMs, because most answers take seconds
+  // and a short wait is better than an error. Branches never wait — they run
+  // inside a chat that holds a slot itself, so waiting ones could block each other.
+  private async waitForSlot(key: string, identity: Identity): Promise<void> {
+    if (this.waiting.length === 0) {
+      try {
+        return this.enforceCapBefore(key, identity);
+      } catch (err) {
+        if (this.config.queueMs === 0 || !(err instanceof GatewayOverloadError) || err instanceof BranchQuotaError) throw err;
+      }
+    }
+    // F58: a place in the queue counts against the caller's share as a child
+    // does, so one member cannot fill the queue either.
+    const owner = ownerOf(identity);
+    if (this.waiting.length >= this.config.maxChildren * QUEUE_PER_SLOT) throw new GatewayOverloadError();
+    if (this.waiting.filter((w) => ownerOf(w.identity) === owner).length >= this.perUserShare()) {
+      throw new BranchQuotaError(this.perUserShare(), "chats and subtasks");
+    }
+    return new Promise<void>((admitted, refused) => {
+      const waiter: Waiter = {
+        key,
+        identity,
+        admitted: () => (clearTimeout(timer), admitted()),
+        refused: (err) => (clearTimeout(timer), refused(err)),
+      };
+      const timer = setTimeout(() => {
+        this.waiting.splice(this.waiting.indexOf(waiter), 1);
+        log.warn({ key, waiting: this.waiting.length }, "no child became free in time");
+        refused(new GatewayOverloadError());
+      }, this.config.queueMs);
+      this.waiting.push(waiter);
+      this.slotMayBeFree();
+    });
+  }
+
+  // Lets waiters in after the current step is done, never inside it: a respawn
+  // evicts a child and reserves the same slot in two statements.
+  private slotMayBeFree(): void {
+    if (this.waiting.length > 0) queueMicrotask(() => this.pumpQueue());
+  }
+
+  private pumpQueue(): void {
+    for (let w = this.waiting[0]; w; w = this.waiting[0]) {
+      try {
+        this.enforceCapBefore(w.key, w.identity);
+      } catch (err) {
+        // Still full: the first in line keeps its place.
+        if (err instanceof GatewayOverloadError && !(err instanceof BranchQuotaError)) return;
+        this.waiting.shift();
+        w.refused(err as Error);
+        continue;
+      }
+      this.waiting.shift();
+      w.admitted();
+    }
+  }
+
+  private perUserShare(): number {
+    return this.config.maxChildrenPerUser ?? Math.max(1, Math.floor(this.config.maxChildren / 2));
+  }
+
   // enforceCapBefore grants newKey a slot, or throws GatewayOverloadError.
   //
   // WHY in-flight reservations count: children.set(key, handle) lands two awaits
@@ -1067,9 +1152,9 @@ export class ChildSupervisor {
   // frees one of its OWN idle children, never another user's; with none idle it
   // is refused with BranchQuotaError (429). Counted from children + reserved
   // rather than a counter, so no spawn, evict or crash path can drift it.
-  private async enforceCapBefore(newKey: string, identity: Identity): Promise<void> {
+  private enforceCapBefore(newKey: string, identity: Identity): void {
     const owner = ownerOf(identity);
-    const perUser = this.config.maxChildrenPerUser ?? Math.max(1, Math.floor(this.config.maxChildren / 2));
+    const perUser = this.perUserShare();
     const mine = [...this.children.values()].filter((h) => ownerOf(h) === owner);
     const live = mine.length + [...this.reserved.values()].filter((o) => o === owner).length;
     if (live >= perUser) {
@@ -1109,6 +1194,7 @@ export class ChildSupervisor {
     if (!handle) return;
 
     this.children.delete(key);
+    this.slotMayBeFree();
     handle.bridgeServer.dispose();
     this.proxy.unregister(handle.proxyToken);
 
