@@ -116,9 +116,9 @@ describe("Chat.vue — runs outlive the connection", () => {
     second.send(started("r1"), text("one two "), REPLAY_END, text("three"));
     await settle();
     expect(running()).toBe(true);
-    expect(answers().map((m) => m.text)).toEqual(["one two three"]);
     second.send(FINISHED);
     await settle();
+    expect(answers().map((m) => m.text)).toEqual(["one two three"]);
     expect(running()).toBe(false);
     expect(wrapper.text()).not.toContain("Connection lost");
   });

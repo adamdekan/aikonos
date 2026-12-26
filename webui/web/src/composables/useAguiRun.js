@@ -17,6 +17,10 @@ const LOOKUP_TIMEOUT_MS = 10_000;
 const SAVE_WAIT_MS = 5_000;
 const STOP_RETRY_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
 
+// How often a growing answer is redrawn. A redraw costs more the longer the
+// answer is; one per token would keep a long answer behind the stream.
+const TEXT_FLUSH_MS = 100;
+
 const LOST_ERROR = {
   // The run is over or was never received: only sending again helps.
   gone: "Connection lost — the response may be incomplete.",
@@ -128,6 +132,7 @@ export function useAguiRun({
 
   // The run no longer drives this view.
   function release(run) {
+    run.flushText?.();
     run.over = true;
     if (current !== run) return;
     current = null;
@@ -147,6 +152,17 @@ export function useAguiRun({
 
   function makeHandlers(run) {
     let assistantMsg = null;
+    let pendingText = "";
+    let flushTimer = null;
+
+    run.flushText = () => {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+      if (!pendingText || run.over) return;
+      if (!assistantMsg) assistantMsg = currentAssistant();
+      assistantMsg.text += pendingText;
+      pendingText = "";
+    };
 
     function newAssistant() {
       run.messages.push({ role: "assistant", text: "", tools: [], error: null, ...(run.runId ? { runId: run.runId } : {}) });
@@ -181,8 +197,11 @@ export function useAguiRun({
       },
 
       onText(delta) {
-        if (!assistantMsg) assistantMsg = currentAssistant();
-        assistantMsg.text += delta;
+        pendingText += delta;
+        if (flushTimer) return;
+        // The first piece shows at once, what follows within the interval together.
+        run.flushText();
+        flushTimer = setTimeout(run.flushText, TEXT_FLUSH_MS);
       },
 
       onTextEnd() {
@@ -372,9 +391,14 @@ export function useAguiRun({
       },
     };
 
-    // Nothing a run sends after it is over may touch the view.
+    // Nothing a run sends after it is over may touch the view. Any other event
+    // comes after the text before it, so that text is shown first.
     return Object.fromEntries(
-      Object.entries(handlers).map(([name, fn]) => [name, (...args) => (run.over ? undefined : fn(...args))]),
+      Object.entries(handlers).map(([name, fn]) => [name, (...args) => {
+        if (run.over) return undefined;
+        if (name !== "onText") run.flushText();
+        return fn(...args);
+      }]),
     );
   }
 
@@ -395,6 +419,7 @@ export function useAguiRun({
       if (!run.over) console.warn("chat stream broke", err);
     } finally {
       clearInterval(watchdog);
+      run.flushText();
       // A connection given up on must not keep delivering beside the next one.
       controller.abort();
     }
