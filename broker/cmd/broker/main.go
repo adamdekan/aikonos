@@ -487,8 +487,8 @@ func main() {
 
 	// One broker per deployment: hold a session-level advisory lock on a
 	// dedicated connection for process lifetime. See docs/00-aikonos-architecture.md §10.
-	// Never call singletonConn.Release() — releasing it drops the session-level
-	// advisory lock and defeats the singleton guard.
+	// Never call singletonConn.Release(): it would hand the connection that
+	// holds the lock back to the pool.
 	singletonConn, err := pool.Acquire(ctx)
 	if err != nil {
 		log.Fatal("Failed to acquire dedicated connection for singleton lock", zap.Error(err))
@@ -497,9 +497,18 @@ func main() {
 	if err := acquireSingletonLock(ctx, singletonLocker, singletonLockKey); err != nil {
 		log.Fatal("Singleton lock acquisition failed", zap.Error(err))
 	}
-	go watchSingletonLock(ctx, singletonLocker, singletonPingInterval, singletonPingTimeout, func(err error) {
+	releaseSingletonLock := guardSingletonLock(singletonLocker, singletonPingInterval, singletonPingTimeout, func(err error) {
 		log.Fatal("Singleton lock connection lost; exiting so the lock is re-acquired", zap.Error(err))
 	})
+	// Deferred between pool.Close and auditEmitter.Close, so the lock goes only
+	// after the last audit event is written and before the pool waits for its
+	// connections.
+	defer func() {
+		if err := releaseSingletonLock(); err != nil {
+			log.Warn("Singleton lock connection did not close cleanly", zap.Error(err))
+		}
+		log.Info("Singleton lock released")
+	}()
 	log.Info("Singleton lock acquired")
 
 	rateLimiter := ratelimit.New(rlHitsCounter)

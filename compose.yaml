@@ -466,6 +466,10 @@ services:
 
   broker:
     <<: *hardening
+    # A clean stop drains both gRPC servers (10 s each) and the audit queue (5 s)
+    # before it frees the singleton lock. Docker's default of 10 s would kill the
+    # broker with audit events still waiting.
+    stop_grace_period: 45s
     # read_only rootfs (H2 tier 2): broker writes only to /workspace (volume —
     # already writable) and /tmp (tsx/Go runtime). Distroless image — no shell
     # or package dirs to worry about.
