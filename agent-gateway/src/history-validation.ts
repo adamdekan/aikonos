@@ -41,3 +41,21 @@ export function validateHistory(raw: unknown): HistoryValidation {
   }
   return { ok: true, history };
 }
+
+// recentHistory keeps the newest turns that fit the caps, starting with a user
+// turn. The chat clients send the whole conversation, and a long one must lose
+// its oldest turns rather than be refused for good. Malformed entries are left
+// in place for validateHistory to refuse.
+export function recentHistory(raw: unknown): unknown {
+  if (!Array.isArray(raw) || !raw.every(isConvMessage)) return raw;
+  let start = raw.length;
+  let bytes = 0;
+  while (start > 0 && raw.length - start < HISTORY_MAX_TURNS) {
+    bytes += Buffer.byteLength(raw[start - 1]!.content, "utf8");
+    if (bytes > HISTORY_MAX_BYTES) break;
+    start--;
+  }
+  if (start === 0) return raw;
+  while (start < raw.length && raw[start]!.role !== "user") start++;
+  return raw.slice(start);
+}

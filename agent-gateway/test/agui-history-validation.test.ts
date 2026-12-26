@@ -10,6 +10,7 @@ import pino from "pino";
 import { generateKeyPair, exportJWK, SignJWT, importJWK } from "jose";
 import type { JWK } from "jose";
 
+import { recentHistory, validateHistory } from "../src/history-validation.js";
 import { registerAgUiRoutes } from "../src/routes/agui.js";
 import { BrokerClients } from "../src/broker/clients.js";
 import { SouthClient } from "../src/broker/south.js";
@@ -126,7 +127,7 @@ function postAgui(port: number, token: string, body: unknown): Promise<{ status:
   });
 }
 
-test("POST /agui: malformed or oversized history is a 400 before any child spawn", async () => {
+test("POST /agui: malformed history is a 400 before any child spawn", async () => {
   const { privateKey, jwk } = await makeKey();
   const jwksResolver = await localResolver(jwk);
   const token = await mintToken(privateKey);
@@ -190,18 +191,11 @@ test("POST /agui: malformed or oversized history is a 400 before any child spawn
     });
     assert.equal(badRole.status, 400, "an invalid role must be a clean 400");
 
-    const tooManyTurns = await postAgui(address.port, token, {
+    const badRoleInLongChat = await postAgui(address.port, token, {
       prompt: "hello", threadId: "t3", runId: "r3",
-      history: Array.from({ length: 101 }, () => ({ role: "user", content: "x" })),
+      history: [{ role: "system", content: "x" }, ...Array.from({ length: 101 }, () => ({ role: "user", content: "x" }))],
     });
-    assert.equal(tooManyTurns.status, 400, "over 100 turns must be a clean 400");
-    assert.match(tooManyTurns.body, /100 turns/);
-
-    const overByteCap = await postAgui(address.port, token, {
-      prompt: "hello", threadId: "t4", runId: "r4",
-      history: [{ role: "user", content: "x".repeat(201 * 1024) }],
-    });
-    assert.equal(overByteCap.status, 400, "over 200 KiB of content must be a clean 400");
+    assert.equal(badRoleInLongChat.status, 400, "trimming must not hide a malformed entry");
 
     assert.equal(spawnCount[0], 0, "no child may be forked for a request rejected by history validation");
   } finally {
@@ -209,6 +203,23 @@ test("POST /agui: malformed or oversized history is a 400 before any child spawn
     await app.close();
     supervisor.dispose();
   }
+});
+
+// The chat clients send the whole conversation. A long one used to be refused
+// for good; now its oldest turns are left out and the caps still hold.
+test("recentHistory: keeps the newest turns that fit, starting with a user turn", () => {
+  const chat = (n: number, content: string) =>
+    Array.from({ length: n }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `${i}${content}` }));
+  for (const long of [chat(103, "x"), chat(60, "x".repeat(5000)), chat(400, "\u00e9".repeat(900))]) {
+    const res = validateHistory(recentHistory(long));
+    assert.ok(res.ok, "the trimmed history passes the caps");
+    assert.equal(res.history[0]?.role, "user");
+    assert.deepEqual(res.history.at(-1), long.at(-1), "the newest turn is kept");
+    assert.ok(res.history.length > 30);
+  }
+  const short = chat(100, "x");
+  assert.equal(recentHistory(short), short, "a history within the caps is untouched");
+  assert.deepEqual(recentHistory([{ role: "user", content: "x".repeat(201 * 1024) }]), []);
 });
 
 // H-05 / AG-01: /agui with an agent the user lacks can_use on is refused (403)

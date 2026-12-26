@@ -2,6 +2,7 @@ import { ref } from "vue";
 import { runAgui } from "../api/agui.js";
 import { findRun, attachRun, stopRuns } from "../api/chatRuns.js";
 import { useToast } from "../components/ui/useToast.js";
+import { recentTurns } from "../lib/recentTurns.js";
 import { uuid } from "../lib/uuid.js";
 import { usePrefsStore } from "../store/prefs.js";
 
@@ -562,9 +563,9 @@ export function useAguiRun({
     else await withTimeout(persistSessionMessages(), SAVE_WAIT_MS).catch(() => {});
     if (run.over) return;
 
-    const history = priorMessages
+    const history = recentTurns(priorMessages
       .filter((m) => (m.role === "user" || m.role === "assistant") && m.text)
-      .map((m) => ({ role: m.role, content: m.text }));
+      .map((m) => ({ role: m.role, content: m.text })));
 
     // Per-user agent instructions (settings modal) ride every run; the gateway
     // folds them into the system prompt when the thread session is created.
