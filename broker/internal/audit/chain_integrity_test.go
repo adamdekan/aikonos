@@ -299,3 +299,50 @@ func TestEmit_OnlyAllowedRPCEnvelopeSkipsTheWait(t *testing.T) {
 		}
 	}
 }
+
+// slowStore takes a while per write and gives up when its context ends, as the
+// MinIO client does.
+type slowStore struct{ *fakeStore }
+
+func (s slowStore) put(ctx context.Context, key string, data []byte, hash string) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(20 * time.Millisecond):
+		return s.fakeStore.put(ctx, key, data, hash)
+	}
+}
+
+// A clean shutdown writes every accepted event, the one in flight included:
+// nobody waits for an allowed per-RPC envelope, so a lost one would go unnoticed.
+func TestClose_WritesQueuedAndInFlightEvents(t *testing.T) {
+	ctx := context.Background()
+	for _, n := range []int{1, 8} { // 1: the queue is already empty, only the write is running
+		e, _ := NewEmitter(ctx, Config{SigningKey: "k"})
+		e.logger = zap.NewNop()
+		store := &fakeStore{objects: map[string][]byte{}}
+		if err := e.startSink(ctx, slowStore{store}, 16); err != nil {
+			t.Fatal(err)
+		}
+		for i := range n {
+			x := ev(fmt.Sprintf("e%d", i), "t1")
+			x.EventType, x.Decision = RPCEventType, auditv1.PolicyDecision_ALLOW
+			if err := e.Emit(ctx, x); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for len(e.queue) == n { // the worker has picked up the first event
+			time.Sleep(time.Millisecond)
+		}
+		e.Close()
+
+		r := &Reader{store: store, cfg: Config{SigningKey: "k"}, logger: nopLogger()}
+		report, _, err := r.VerifyChain(ctx, "t1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !report.OK || report.Total != n {
+			t.Fatalf("n=%d: want every event in one unbroken chain, got %+v", n, report)
+		}
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -101,6 +102,7 @@ type Emitter struct {
 	lastHash map[string]string // keySegment(tenant) → hash of its last persisted event (chain head)
 
 	queue     chan uploadJob
+	pending   atomic.Int64 // events queued or being written
 	workerCtx context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -573,10 +575,12 @@ func (e *Emitter) enqueue(ctx context.Context, job uploadJob) bool {
 	// reclaims the timer immediately instead of leaking it for dropTimeout.
 	t := time.NewTimer(e.dropTimeout)
 	defer t.Stop()
+	e.pending.Add(1)
 	select {
 	case e.queue <- job:
 		return true
 	case <-t.C:
+		e.pending.Add(-1)
 		e.drop(ctx, job.event)
 		return false
 	}
@@ -598,6 +602,7 @@ func (e *Emitter) worker() {
 			return
 		case job := <-e.queue:
 			job.done <- e.persist(job.event)
+			e.pending.Add(-1)
 		}
 	}
 }
@@ -635,7 +640,8 @@ func (e *Emitter) put(key string, data []byte, hash string) error {
 	return fmt.Errorf("audit: persist %s: %w", key, lastErr)
 }
 
-// Close drains the upload queue (best-effort, bounded) and stops the worker.
+// Close waits for every queued event and the one being written (best-effort,
+// bounded), then stops the worker.
 // Events still queued at the deadline are reported dropped and their waiting
 // Emit calls get an error; none of them was chained, so the chain has no hole.
 func (e *Emitter) Close() {
@@ -644,7 +650,7 @@ func (e *Emitter) Close() {
 	}
 	deadline := time.After(5 * time.Second)
 drain:
-	for len(e.queue) > 0 {
+	for e.pending.Load() > 0 {
 		select {
 		case <-deadline:
 			break drain

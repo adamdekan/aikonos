@@ -22,11 +22,13 @@ const singletonLockKey int64 = 78412093
 type singletonLocker interface {
 	TryLock(ctx context.Context, key int64) (bool, error)
 	Ping(ctx context.Context) error
+	Close(ctx context.Context) error
 }
 
 const (
 	singletonPingInterval = 5 * time.Second
 	singletonPingTimeout  = 3 * time.Second
+	singletonCloseTimeout = 3 * time.Second
 )
 
 // watchSingletonLock pings the lock connection until ctx ends. A dead
@@ -51,6 +53,27 @@ func watchSingletonLock(ctx context.Context, l singletonLocker, interval, timeou
 	}
 }
 
+// guardSingletonLock watches the lock until the returned release is called, and
+// not just until the shutdown signal: while the broker drains, it still writes
+// the audit chain, so a second broker must not start and a lost lock must still
+// end the process. release stops the watch first (cancelling a ping closes the
+// connection under it), then closes the connection, which frees the lock.
+func guardSingletonLock(l singletonLocker, interval, timeout time.Duration, exit func(error)) (release func() error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		watchSingletonLock(ctx, l, interval, timeout, exit)
+	}()
+	return func() error {
+		cancel()
+		<-done
+		cctx, ccancel := context.WithTimeout(context.Background(), singletonCloseTimeout)
+		defer ccancel()
+		return l.Close(cctx)
+	}
+}
+
 // acquireSingletonLock returns a non-nil error when the lock is held by
 // another instance (TryLock returns false, nil) or when TryLock itself
 // errors. A nil return means the lock was acquired.
@@ -70,7 +93,7 @@ func acquireSingletonLock(ctx context.Context, l singletonLocker, key int64) err
 // pgSingletonLocker backs singletonLocker with a dedicated pool connection
 // held open for the process lifetime — a session-level advisory lock is
 // released when its connection closes, so the connection must never be
-// returned to the pool.
+// returned to the pool. Close takes it out of the pool instead.
 type pgSingletonLocker struct {
 	conn *pgxpool.Conn
 }
@@ -85,4 +108,10 @@ func (l *pgSingletonLocker) TryLock(ctx context.Context, key int64) (bool, error
 
 func (l *pgSingletonLocker) Ping(ctx context.Context) error {
 	return l.conn.Ping(ctx)
+}
+
+// Close frees the lock by closing its connection. Hijack takes the connection
+// out of the pool, whose Close would otherwise wait for it forever.
+func (l *pgSingletonLocker) Close(ctx context.Context) error {
+	return l.conn.Hijack().Close(ctx)
 }
