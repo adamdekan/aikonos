@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -208,6 +211,13 @@ type fakeStore struct {
 	// after the write landed).
 	putLandsErr error
 	getDelay    time.Duration // each get takes this long, or until ctx ends
+}
+
+func (f *fakeStore) listRange(ctx context.Context, prefix, from, to string, limit int) ([]objMeta, bool, error) {
+	all, err := f.list(ctx, prefix)
+	all = slices.DeleteFunc(all, func(m objMeta) bool { return m.key <= from || m.key >= to })
+	slices.SortFunc(all, func(a, b objMeta) int { return strings.Compare(a.key, b.key) })
+	return all[:min(limit, len(all))], len(all) > limit, err
 }
 
 func (f *fakeStore) list(_ context.Context, prefix string) ([]objMeta, error) {
@@ -669,4 +679,62 @@ func TestReader_Query_ReadsOnlyThePage(t *testing.T) {
 	if reads := store.gets.Load(); reads != 21 {
 		t.Errorf("read %d objects for a page of 20, want 21", reads)
 	}
+}
+
+// TestReader_Query_FirstPageListsOnlyRecentKeys: pages near the top of a busy
+// day must not list the whole day, and every page must still be the one a full
+// listing gives, across windows, a filter and midnight.
+func TestReader_Query_FirstPageListsOnlyRecentKeys(t *testing.T) {
+	const n = 4500
+	now := time.Now().UTC()
+	objects := make(map[string][]byte, n)
+	var ids []string // newest first
+	for i := range n {
+		at := now.Add(-time.Duration(i) * 20 * time.Second) // 25 hours, too many for one probe
+		ms := fmt.Sprintf("%012x", at.UnixMilli())
+		ev := &auditv1.AuditEvent{
+			EventId:    fmt.Sprintf("%s-%s-7000-8000-%012x", ms[:8], ms[8:], i),
+			TenantId:   "tenant1",
+			EventType:  []string{"common", "rare"}[i%1200/1199],
+			OccurredAt: timestamppb.New(at.Add(-2 * time.Second)), // the id is made a moment later
+		}
+		objects[objectKey(ev)] = mustMarshalEvent(ev)
+		ids = append(ids, ev.EventId)
+	}
+	store := &listCountingStore{fakeStore: &fakeStore{objects: objects}}
+	r := &Reader{store: store, cfg: Config{}, logger: nopLogger()}
+
+	var got []string
+	for cursor, first := "", true; first || cursor != ""; first = false {
+		events, next, _, err := r.Query(context.Background(), "tenant1", QueryFilter{Limit: 100, Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first && store.fullListings != 0 {
+			t.Errorf("the first page listed whole days (%d listings)", store.fullListings)
+		}
+		got, cursor = append(got, eventIDs(events)...), next
+	}
+	if !slices.Equal(got, ids) {
+		t.Fatalf("paging gave %d events, want all %d in order", len(got), n)
+	}
+
+	rare, next, _, err := r.Query(context.Background(), "tenant1", QueryFilter{Limit: 100, EventType: "rare"})
+	if err != nil || next != "" {
+		t.Fatalf("rare filter: next %q, err %v", next, err)
+	}
+	if want := []string{ids[1199], ids[2399], ids[3599]}; !slices.Equal(eventIDs(rare), want) {
+		t.Errorf("rare filter gave %v, want %v", eventIDs(rare), want)
+	}
+}
+
+// listCountingStore counts whole-directory listings.
+type listCountingStore struct {
+	*fakeStore
+	fullListings int
+}
+
+func (c *listCountingStore) listLevel(ctx context.Context, prefix string) ([]string, []objMeta, error) {
+	c.fullListings++
+	return c.fakeStore.listLevel(ctx, prefix)
 }
