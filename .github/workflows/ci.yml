@@ -193,7 +193,9 @@ jobs:
 
   office-worker-test:
     name: Office worker tests
-    runs-on: ubuntu-latest
+    # Pinned: on ubuntu-26.04 the runner's qpdf gets "Permission denied" on the
+    # password file the decrypt job hands it. The service runs in its own image.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
     steps:

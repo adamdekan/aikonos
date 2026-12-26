@@ -36,8 +36,8 @@ var maxScanObjects = 5000
 // signed checkpoint of the last verified head if trails outgrow a deadline.
 var maxVerifyObjects = 1_000_000
 
-// verifyWorkers bounds the concurrent object GETs of one VerifyChain walk.
-const verifyWorkers = 16
+// readWorkers bounds the concurrent object GETs of one VerifyChain or Query call.
+const readWorkers = 16
 
 // verifyMargin is how long before the caller's deadline VerifyChain stops
 // walking, to leave time to build and return the report: a walk that runs out
@@ -182,22 +182,28 @@ func (r *Reader) Query(ctx context.Context, tenant string, f QueryFilter) ([]*au
 		return nil, "", true, err
 	}
 
+	var oldest objMeta
+	if len(metas) > 0 {
+		oldest = metas[len(metas)-1]
+	}
+	// Read in the order filterAndPage pages by (event id, newest first), in
+	// growing batches, and stop once one event more than the page matched: older
+	// objects cannot be on this page. The day directories alone do not give that
+	// order around midnight.
+	sort.SliceStable(metas, func(i, j int) bool { return path.Base(metas[i].key) > path.Base(metas[j].key) })
+	want := pageLimit(f.Limit) + 1
 	var events []*auditv1.AuditEvent
 	skipped := 0
-	for _, m := range metas {
-		data, err := r.store.get(ctx, m.key)
-		if err != nil {
-			r.logger.Warn("audit reader: get object failed, skipping", zap.String("key", m.key), zap.Error(err))
-			skipped++
-			continue
+	for start, size := 0, want; start < len(metas) && len(events) < want; {
+		end := min(start+size, len(metas))
+		got, failed := r.getEvents(ctx, metas[start:end])
+		skipped += failed
+		for _, ev := range got {
+			if matches(ev, f) {
+				events = append(events, ev)
+			}
 		}
-		ev, err := unmarshalAuditEvent(data)
-		if err != nil {
-			r.logger.Warn("audit reader: decode object failed, skipping", zap.String("key", m.key), zap.Error(err))
-			skipped++
-			continue
-		}
-		events = append(events, ev)
+		start, size = end, size*2
 	}
 	if skipped > 0 {
 		r.logger.Warn("audit reader: query results incomplete, objects skipped", zap.String("tenant", tenant), zap.Int("skipped", skipped))
@@ -209,10 +215,41 @@ func (r *Reader) Query(ctx context.Context, tenant string, f QueryFilter) ([]*au
 	}
 	// A capped listing with a short page (sparse filter) must not end paging: continue from the oldest scanned key.
 	if next == "" && len(metas) >= maxScanObjects {
-		oldest := metas[len(metas)-1].key
-		next = strings.TrimPrefix(path.Dir(oldest), prefix) + "|" + strings.TrimSuffix(path.Base(oldest), ".json")
+		next = strings.TrimPrefix(path.Dir(oldest.key), prefix) + "|" + strings.TrimSuffix(path.Base(oldest.key), ".json")
 	}
 	return page, next, true, nil
+}
+
+// getEvents reads and decodes the listed objects, readWorkers at a time, keeping
+// their order. An unreadable object is logged, left out and counted.
+func (r *Reader) getEvents(ctx context.Context, metas []objMeta) (events []*auditv1.AuditEvent, skipped int) {
+	found := make([]*auditv1.AuditEvent, len(metas))
+	slots := make(chan struct{}, readWorkers)
+	var wg sync.WaitGroup
+	for i, m := range metas {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			data, err := r.store.get(ctx, m.key)
+			if err == nil {
+				found[i], err = unmarshalAuditEvent(data)
+			}
+			if err != nil {
+				found[i] = nil
+				r.logger.Warn("audit reader: unreadable object, skipping", zap.String("key", m.key), zap.Error(err))
+			}
+		}()
+	}
+	wg.Wait()
+	for _, ev := range found {
+		if ev == nil {
+			skipped++
+			continue
+		}
+		events = append(events, ev)
+	}
+	return events, skipped
 }
 
 // listNewest collects up to maxScanObjects object keys under prefix, walking
@@ -266,41 +303,43 @@ func dateDirOutside(rel string, f QueryFilter) bool {
 	return !f.EndTime.IsZero() && rel > f.EndTime.UTC().Format(dayLayout)[:len(rel)]
 }
 
+// pageLimit clamps a requested page size.
+func pageLimit(limit int) int {
+	if limit <= 0 {
+		return defaultLimit
+	}
+	return min(limit, maxLimit)
+}
+
+// matches reports whether e passes every predicate of f except the cursor.
+func matches(e *auditv1.AuditEvent, f QueryFilter) bool {
+	if f.ActorUserID != "" && e.ActorUserId != f.ActorUserID {
+		return false
+	}
+	if f.EventType != "" && e.EventType != f.EventType {
+		return false
+	}
+	if f.Decision != auditv1.PolicyDecision_POLICY_DECISION_UNSPECIFIED && e.Decision != f.Decision {
+		return false
+	}
+	if e.OccurredAt == nil {
+		return true
+	}
+	at := e.OccurredAt.AsTime()
+	return (f.StartTime.IsZero() || !at.Before(f.StartTime)) && (f.EndTime.IsZero() || !at.After(f.EndTime))
+}
+
 // filterAndPage is the pure, unit-tested helper that applies all QueryFilter
 // predicates, sorts newest-first by event_id, applies the cursor, pages by
 // limit, and returns the page + next-page cursor.
 func filterAndPage(events []*auditv1.AuditEvent, f QueryFilter) ([]*auditv1.AuditEvent, string) {
-	lim := f.Limit
-	if lim <= 0 {
-		lim = defaultLimit
-	}
-	if lim > maxLimit {
-		lim = maxLimit
-	}
+	lim := pageLimit(f.Limit)
 
-	// Filter pass.
 	var filtered []*auditv1.AuditEvent
 	for _, e := range events {
-		if f.ActorUserID != "" && e.ActorUserId != f.ActorUserID {
-			continue
+		if matches(e, f) {
+			filtered = append(filtered, e)
 		}
-		if f.EventType != "" && e.EventType != f.EventType {
-			continue
-		}
-		if f.Decision != auditv1.PolicyDecision_POLICY_DECISION_UNSPECIFIED && e.Decision != f.Decision {
-			continue
-		}
-		if !f.StartTime.IsZero() && e.OccurredAt != nil {
-			if e.OccurredAt.AsTime().Before(f.StartTime) {
-				continue
-			}
-		}
-		if !f.EndTime.IsZero() && e.OccurredAt != nil {
-			if e.OccurredAt.AsTime().After(f.EndTime) {
-				continue
-			}
-		}
-		filtered = append(filtered, e)
 	}
 
 	// Sort by event_id descending (UUIDv7 → lexical = time-order).
@@ -358,7 +397,7 @@ func (r *Reader) walkOldest(ctx context.Context, prefix string, visit func(objMe
 // as a clean report. An object that cannot be fetched or decoded counts in
 // Skipped, and a walk cut at maxVerifyObjects, or stopped verifyMargin before
 // ctx's deadline, sets Truncated; either leaves part of the chain unverified,
-// so OK is false. Objects are fetched verifyWorkers at a time.
+// so OK is false. Objects are fetched readWorkers at a time.
 func (r *Reader) VerifyChain(ctx context.Context, tenant string) (ChainReport, bool, error) {
 	if r.store == nil {
 		return ChainReport{}, false, nil
@@ -377,7 +416,7 @@ func (r *Reader) VerifyChain(ctx context.Context, tenant string) (ChainReport, b
 	var (
 		mu      sync.Mutex // guards v and skipped
 		wg      sync.WaitGroup
-		slots   = make(chan struct{}, verifyWorkers)
+		slots   = make(chan struct{}, readWorkers)
 		skipped int
 	)
 	seen, truncated := 0, false

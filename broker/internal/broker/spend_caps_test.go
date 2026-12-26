@@ -15,6 +15,7 @@ import (
 
 	"github.com/adamdekan/aikonos/broker/internal/db"
 	"github.com/adamdekan/aikonos/broker/internal/policy"
+	"github.com/adamdekan/aikonos/broker/internal/ratelimit"
 	brokerv1 "github.com/adamdekan/aikonos/gen/go/broker/v1"
 )
 
@@ -235,6 +236,50 @@ func TestCheckRateLimit_AgentSpendOverCapDenied(t *testing.T) {
 	}
 }
 
+// Chat sessions send "agent:<uuid>" while caps, policies and the agents table
+// use the bare uuid: checks, usage and caps must all land on the bare form.
+func TestAgentBudgets_ApplyToPrefixedAgentID(t *testing.T) {
+	counters := newFakeSpendCounterStore()
+	counters.agentTotals["agent-1"] = 999_999
+	caps := newFakeSpendCapStore()
+	_, _ = caps.Upsert(context.Background(), testTenant, db.SpendCap{Scope: db.SpendCapScopeAgent, SubjectID: "agent-1", CapMicros: 900_000})
+	svc, _ := newSouthSpendSvc(t, caps, counters)
+	req := &brokerv1.CheckRateLimitRequest{TenantId: testTenant, Provider: "openrouter", AgentId: "agent:agent-1"}
+
+	resp, err := svc.CheckRateLimit(gatewayCtx(testGateway), req)
+	if err != nil {
+		t.Fatalf("CheckRateLimit: %v", err)
+	}
+	if resp.Allowed || resp.LimitType != "spend_agent" {
+		t.Fatalf("spend cap: allowed=%v limit_type=%q, want spend_agent denial", resp.Allowed, resp.LimitType)
+	}
+
+	counters.agentTotals["agent-1"] = 0
+	svc.deps.RateLimiter = ratelimit.New(nil)
+	svc.deps.RateLimiter.SetPolicies([]ratelimit.Policy{{TenantID: testTenant, AgentID: "agent-1", RPM: -1, TPM: 30}})
+	if resp, err = svc.CheckRateLimit(gatewayCtx(testGateway), req); err != nil || !resp.Allowed {
+		t.Fatalf("nothing used yet: resp=%v err=%v", resp, err)
+	}
+	if _, err := svc.EmitLlmUsage(gatewayCtx(testGateway), &brokerv1.EmitLlmUsageRequest{
+		TenantId: testTenant, UserId: "alice", AgentId: "agent:agent-1", Provider: "openrouter", Model: "m", TokensIn: 10, TokensOut: 20,
+	}); err != nil {
+		t.Fatalf("EmitLlmUsage: %v", err)
+	}
+	counters.mu.Lock()
+	booked := counters.accumulateCalls[0].agentID
+	counters.mu.Unlock()
+	if booked != "agent-1" {
+		t.Errorf("usage booked under %q, want agent-1", booked)
+	}
+	resp, err = svc.CheckRateLimit(gatewayCtx(testGateway), req)
+	if err != nil {
+		t.Fatalf("CheckRateLimit: %v", err)
+	}
+	if resp.Allowed || resp.LimitType != "tpm_agent" {
+		t.Fatalf("tpm: allowed=%v limit_type=%q, want tpm_agent denial", resp.Allowed, resp.LimitType)
+	}
+}
+
 func TestCheckRateLimit_UnderCapAllowed(t *testing.T) {
 	counters := newFakeSpendCounterStore()
 	counters.orgTotal = 100
@@ -281,7 +326,7 @@ func TestCheckRateLimit_SpendDenialEmitsAudit(t *testing.T) {
 	_, _ = caps.Upsert(context.Background(), testTenant, db.SpendCap{Scope: db.SpendCapScopeOrg, CapMicros: 1_000_000})
 	svc, sink := newSouthSpendSvc(t, caps, counters)
 
-	_, err := svc.CheckRateLimit(gatewayCtx(testGateway), &brokerv1.CheckRateLimitRequest{TenantId: testTenant, Provider: "openrouter"})
+	_, err := svc.CheckRateLimit(gatewayCtx(testGateway), &brokerv1.CheckRateLimitRequest{TenantId: testTenant, Provider: "openrouter", UserId: "alice"})
 	if err != nil {
 		t.Fatalf("CheckRateLimit: %v", err)
 	}
@@ -290,6 +335,9 @@ func TestCheckRateLimit_SpendDenialEmitsAudit(t *testing.T) {
 	ev := sink.last()
 	if ev.EventType != "aikonos.broker.rate_limit.enforced" {
 		t.Errorf("event_type = %q, want aikonos.broker.rate_limit.enforced", ev.EventType)
+	}
+	if ev.ActorUserId != "alice" {
+		t.Errorf("actor = %q, want the user whose call was refused", ev.ActorUserId)
 	}
 }
 

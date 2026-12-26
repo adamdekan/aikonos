@@ -24,8 +24,10 @@ catch-all DENY.
 ## Rate Limits
 
 A table of per-(agent, provider) request and token limits: requests per minute (RPM) and tokens
-per minute (TPM). Leaving agent or provider blank makes the policy a wildcard, matching whatever
-isn't covered by a more specific policy. Leaving the limit itself blank means unlimited; setting
+per minute (TPM). Provider is the provider's ID from [LLM providers](/admin/providers/), not its
+name or hostname; an unknown ID is rejected. TPM counts model tokens. RPM counts tool calls, or
+model requests when the policy names a provider. Leaving agent or provider blank makes the policy a wildcard, matching every
+agent or provider. Every policy that matches a call applies, so the strictest one decides. Leaving the limit itself blank means unlimited; setting
 it to `0` means deny-all for that agent/provider combination. The table renders these as "∞" and
 "deny-all" respectively so they're not mistaken for typos. Add Policy creates a new row; each row
 has its own Delete.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -620,5 +621,52 @@ func TestReader_Query_SparseFilterPagesPastScanCap(t *testing.T) {
 	}
 	if seen != 10 {
 		t.Fatalf("paging saw %d rare events, want 10", seen)
+	}
+}
+
+// countingStore counts object reads.
+type countingStore struct {
+	*fakeStore
+	gets atomic.Int64
+}
+
+func (c *countingStore) get(ctx context.Context, key string) ([]byte, error) {
+	c.gets.Add(1)
+	return c.fakeStore.get(ctx, key)
+}
+
+// TestReader_Query_ReadsOnlyThePage: a page near the top of a long trail must
+// not read the whole scan window, and must match what reading all of it gives.
+func TestReader_Query_ReadsOnlyThePage(t *testing.T) {
+	const n = 1000
+	objects := make(map[string][]byte, n)
+	for i := range n {
+		ev := &auditv1.AuditEvent{
+			EventId:   ids_for_test(i),
+			TenantId:  "tenant1",
+			EventType: "test.event",
+			// Event ids and dates disagree for neighbours, as they can at midnight.
+			OccurredAt: timestamppb.New(t0.Add(time.Duration(i^1) * 6 * time.Hour)),
+		}
+		objects[objectKey(ev)] = mustMarshalEvent(ev)
+	}
+	store := &countingStore{fakeStore: &fakeStore{objects: objects}}
+	r := &Reader{store: store, cfg: Config{}, logger: nopLogger()}
+
+	events, next, _, err := r.Query(context.Background(), "tenant1", QueryFilter{Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := eventIDs(events)
+	if len(got) != 20 || next == "" {
+		t.Fatalf("got %d events, next %q", len(got), next)
+	}
+	for i, id := range got {
+		if id != ids_for_test(n-1-i) {
+			t.Fatalf("event %d = %s, want %s", i, id, ids_for_test(n-1-i))
+		}
+	}
+	if reads := store.gets.Load(); reads != 21 {
+		t.Errorf("read %d objects for a page of 20, want 21", reads)
 	}
 }

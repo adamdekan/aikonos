@@ -492,15 +492,16 @@ test("failover: no fallbacks configured → a retryable status is passed through
   }
 });
 
-// ── 7. The rate-limit pre-check is per attempt, per hostname ───────────────────
+// ── 7. The rate-limit pre-check is per attempt, per provider ───────────────────
 
-test("failover: each attempt runs the rate-limit pre-check against ITS OWN provider hostname", async () => {
+test("failover: each attempt runs the rate-limit pre-check against ITS OWN provider id", async () => {
   // WHY: a different provider is a different rate-limit and spend-cap subject. A
   // failover that inherited the primary's clearance would let the fallback bypass
   // its own cap entirely — a real enforcement hole, not a cosmetic one.
   //
-  // Distinct hostnames are needed to tell the two checks apart, so the targets
-  // carry synthetic hostnames and an injected transport reroutes them to the two
+  // The primary carries its provider id; the fallback has none (the env fallback)
+  // and is checked by hostname. The targets carry synthetic hostnames and an
+  // injected transport reroutes them to the two
   // loopback fakes (no DNS involved, same seam as the HTTPS-selection test).
   const primary = await startFakeProvider({ status: 500, body: "primary exploded" });
   const fallback = await startFakeProvider({ status: 200, body: '{"from":"fallback"}' });
@@ -530,6 +531,7 @@ test("failover: each attempt runs the rate-limit pre-check against ITS OWN provi
       { upstreamBaseUrl: "http://fallback.example", apiKey: "sk-fallback", modelId: "fallback-model" },
     ];
     const { childBaseUrl } = proxy.register({
+      providerId: "primary-id",
       upstreamBaseUrl: "http://primary.example",
       realApiKey: "sk-primary",
       modelAllowlist: ["primary-model", "fallback-model"],
@@ -544,10 +546,10 @@ test("failover: each attempt runs the rate-limit pre-check against ITS OWN provi
     assert.deepEqual(
       seen,
       [
-        ["t1", "a1", "primary.example", "alice@example.com"],
+        ["t1", "a1", "primary-id", "alice@example.com"],
         ["t1", "a1", "fallback.example", "alice@example.com"],
       ],
-      "each attempt must pre-check its own provider hostname — the fallback must not inherit the primary's clearance",
+      "each attempt must pre-check its own provider — the fallback must not inherit the primary's clearance",
     );
   } finally {
     await proxy.stop();

@@ -13,6 +13,7 @@ package ratelimit
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,7 +41,7 @@ type windowKey struct {
 	tenantID   string
 	agentID    string
 	provider   string
-	metricType string // "rpm" or "tpm"
+	metricType string // "rpm" (tool calls), "llm_rpm" (LLM requests) or "tpm"
 	minuteTS   int64  // unix / 60
 }
 
@@ -190,49 +191,84 @@ func (l *Limiter) recordHit(ctx context.Context, tenantID, agentID, limitType st
 	))
 }
 
-// RecordLlmTokens increments TPM counters for the agent, provider, and
-// global-tenant windows. Call after a successful LLM response.
-func (l *Limiter) RecordLlmTokens(_ context.Context, tenantID, agentID, provider string, tokens int64) {
-	minuteTS := time.Now().Unix() / 60
-	atomic.AddInt64(l.getOrCreateCounter(windowKey{tenantID, agentID, "", "tpm", minuteTS}), tokens)
-	atomic.AddInt64(l.getOrCreateCounter(windowKey{tenantID, "", provider, "tpm", minuteTS}), tokens)
-	atomic.AddInt64(l.getOrCreateCounter(windowKey{tenantID, "", "", "tpm", minuteTS}), tokens)
+// llmWindows returns the four windows one LLM call counts toward: the agent, the
+// provider, that agent on that provider, and the whole tenant.
+func llmWindows(tenantID, agentID, provider, metric string, minuteTS int64) [4]windowKey {
+	return [4]windowKey{
+		{tenantID, agentID, "", metric, minuteTS},
+		{tenantID, "", provider, metric, minuteTS},
+		{tenantID, agentID, provider, metric, minuteTS},
+		{tenantID, "", "", metric, minuteTS},
+	}
 }
 
-// CheckLlmRequest checks TPM policies for all three applicable scopes
-// (per-agent, per-provider, global-tenant). Returns (false, limitType) on
-// the first violation; (true, "") when all policies pass.
+// RecordLlmTokens adds tokens to every TPM window the call counts toward. Call
+// after a successful LLM response.
+func (l *Limiter) RecordLlmTokens(_ context.Context, tenantID, agentID, provider string, tokens int64) {
+	for _, k := range distinct(llmWindows(tenantID, agentID, provider, "tpm", time.Now().Unix()/60)) {
+		atomic.AddInt64(l.getOrCreateCounter(k), tokens)
+	}
+}
+
+// distinct drops repeated windows: a call without an agent or a provider maps
+// several scopes onto the same key, which must be counted once.
+func distinct(keys [4]windowKey) []windowKey {
+	out := make([]windowKey, 0, len(keys))
+	for _, k := range keys {
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// CheckLlmRequest checks one LLM call against every policy that covers it. An
+// empty AgentID or Provider on a policy is a wildcard. TPM applies to every
+// scope. RPM applies here only to policies that name a provider, counting LLM
+// requests; a policy without one counts tool calls (CheckToolInvocation).
+// Returns (false, limitType) on the first violation; an allowed call is counted
+// and returns (true, ""). Check-then-count has the same accepted race as
+// CheckToolInvocation.
 func (l *Limiter) CheckLlmRequest(_ context.Context, tenantID, agentID, provider string) (bool, string) {
 	minuteTS := time.Now().Unix() / 60
-	agentTokens := atomic.LoadInt64(l.getOrCreateCounter(windowKey{tenantID, agentID, "", "tpm", minuteTS}))
-	providerTokens := atomic.LoadInt64(l.getOrCreateCounter(windowKey{tenantID, "", provider, "tpm", minuteTS}))
-	globalTokens := atomic.LoadInt64(l.getOrCreateCounter(windowKey{tenantID, "", "", "tpm", minuteTS}))
 
 	l.mu.RLock()
 	policies := l.policies
 	l.mu.RUnlock()
 
 	for _, p := range policies {
-		if p.TenantID != tenantID {
+		if p.TenantID != tenantID ||
+			(p.AgentID != "" && p.AgentID != agentID) ||
+			(p.Provider != "" && p.Provider != provider) {
 			continue
 		}
-		if p.TPM == -1 {
-			continue // unconstrained
+		scope := llmScope(p)
+		used := func(metric string) int64 {
+			return atomic.LoadInt64(l.getOrCreateCounter(windowKey{tenantID, p.AgentID, p.Provider, metric, minuteTS}))
 		}
-		switch {
-		case p.AgentID != "" && p.AgentID == agentID && p.Provider == "":
-			if p.TPM == 0 || agentTokens >= int64(p.TPM) {
-				return false, "tpm_agent"
-			}
-		case p.AgentID == "" && p.Provider != "" && p.Provider == provider:
-			if p.TPM == 0 || providerTokens >= int64(p.TPM) {
-				return false, "tpm_provider"
-			}
-		case p.AgentID == "" && p.Provider == "":
-			if p.TPM == 0 || globalTokens >= int64(p.TPM) {
-				return false, "tpm_global"
-			}
+		if p.TPM == 0 || (p.TPM > 0 && used("tpm") >= int64(p.TPM)) {
+			return false, "tpm_" + scope
+		}
+		if p.Provider != "" && (p.RPM == 0 || (p.RPM > 0 && used("llm_rpm") >= int64(p.RPM))) {
+			return false, "rpm_" + scope
 		}
 	}
+	for _, k := range distinct(llmWindows(tenantID, agentID, provider, "llm_rpm", minuteTS)) {
+		atomic.AddInt64(l.getOrCreateCounter(k), 1)
+	}
 	return true, ""
+}
+
+// llmScope names a policy's scope in the limit type a denial reports.
+func llmScope(p Policy) string {
+	switch {
+	case p.AgentID != "" && p.Provider != "":
+		return "agent_provider"
+	case p.AgentID != "":
+		return "agent"
+	case p.Provider != "":
+		return "provider"
+	default:
+		return "global"
+	}
 }

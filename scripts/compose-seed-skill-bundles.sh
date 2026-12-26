@@ -25,7 +25,7 @@ echo "[seed-skill-bundles] inserting sample agent_skill row (research-assistant)
 PGPASSWORD="$PG_PASS" docker compose exec -T postgres \
   psql -U "$PG_USER" -d "$PG_DB" -v ON_ERROR_STOP=1 <<SQL
 -- Set RLS tenant context so the policy allows the write.
-SET LOCAL app.current_tenant = '${TENANT_ID}';
+SET app.current_tenant = '${TENANT_ID}';
 
 INSERT INTO agent_skill (
     id,

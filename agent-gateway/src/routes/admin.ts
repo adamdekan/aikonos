@@ -1670,14 +1670,21 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AdminCtx): void {
       const principal = await requireUser(req, reply, jwksResolver, verifyOpts);
       if (!principal) return;
       const body = req.body ?? {};
+      // A limit left out means unlimited (-1). 0 is deny-all on the wire, so it
+      // must only ever come from an admin who typed it.
+      const rpmLimit = body.rpmLimit ?? -1;
+      const tpmLimit = body.tpmLimit ?? -1;
+      if (rpmLimit < 0 && tpmLimit < 0) {
+        return reply.code(400).send({ error: "set an RPM limit, a TPM limit or both" });
+      }
       try {
         const resp = await clients.north.setRateLimitPolicy(
           {
             tenantId: principal.tenant,
             agentId: body.agentId ?? "",
             provider: body.provider ?? "",
-            rpmLimit: body.rpmLimit ?? 0,
-            tpmLimit: body.tpmLimit ?? 0,
+            rpmLimit,
+            tpmLimit,
           },
           principal.token,
         );

@@ -137,11 +137,11 @@ export function makeTools(bridge: BridgeClientLike): ToolDefinition[] {
         to: Type.String({ description: "recipient email, e.g. bob@example.com" }),
         intent: Type.String({ description: "the task to perform, in plain language" }),
         scopes: Type.Optional(
-          Type.Array(Type.String(), { description: "capability scopes to grant, e.g. ['siem:read']" }),
+          Type.Array(Type.String(), { description: "capability scopes to grant, e.g. ['siem:read']; omit to delegate the task without granting any" }),
         ),
       }),
       execute: async (_toolCallId, params: { to: string; intent: string; scopes?: string[] }) => {
-        const r = await bridge.delegate(params.to, params.intent, params.scopes ?? ["siem:read"]);
+        const r = await bridge.delegate(params.to, params.intent, params.scopes ?? []);
         const text = r.ok
           ? `Delegated to ${params.to} (envelope ${r.envelopeId?.slice(0, 8)}…). They'll see it in their inbox.`
           : `Delegation denied: ${r.error}`;

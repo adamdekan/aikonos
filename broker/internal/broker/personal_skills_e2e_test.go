@@ -290,8 +290,9 @@ func TestPersonalSkillsE2E_NoNewMigrations(t *testing.T) {
 	// tasks_obo_kind, 052 is agent_api_keys_expiry, 053 is approval_expiry,
 	// 054 is revocation_epoch, 055 is default_agent, 056 is agent_status,
 	// 062 is scheduled_runs_pin_claim, 063 is plan_step_consumed, 064 is
-	// scim_token_expiry, 065 is alerts_retention.
-	const knownMaxMigration = 65
+	// scim_token_expiry, 065 is alerts_retention, 066 is
+	// spend_rate_limit_keys.
+	const knownMaxMigration = 66
 
 	entries, err := os.ReadDir(migrationsDir)
 	if err != nil {

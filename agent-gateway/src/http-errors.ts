@@ -148,6 +148,24 @@ export function sendError(reply: ErrorReply, log: Logger, err: unknown, opts: Se
   reply.code(httpStatus).send({ ...opts.body, error: trimmedErrorMessage(err) });
 }
 
+// ownLimitMessage words a refusal by one of this deployment's own limits (the
+// broker's limit type, e.g. "spend_user"). Waiting clears a per-minute limit; a
+// spend cap needs an admin or the next month.
+function ownLimitMessage(kind: string, scope: string): string {
+  const subject: Record<string, string> = {
+    org: "your organization",
+    user: "your account",
+    agent: "this agent",
+    provider: "this model provider",
+    agent_provider: "this agent on this model provider",
+    global: "your organization",
+  };
+  if (kind === "spend") {
+    return `The monthly spend cap for ${subject[scope]} is reached. Ask an administrator to raise it.`;
+  }
+  return `The per-minute ${kind === "tpm" ? "token" : "request"} limit for ${subject[scope]} is reached. Try again in a minute.`;
+}
+
 // providerErrorMessage turns a raw LLM-provider failure (Pi's errorMessage on a
 // stopReason "error" turn — e.g. an Anthropic refusal or a 4xx/5xx SDK error
 // such as `400 {"type":"error","error":{"message":"..."}}`) into a chat-safe
@@ -155,6 +173,8 @@ export function sendError(reply: ErrorReply, log: Logger, err: unknown, opts: Se
 // tokens and anything past the first ~300 chars are dropped so a credential or
 // endpoint echoed back by an SDK cannot reach the browser.
 export function providerErrorMessage(raw: string): string {
+  const own = /rate limit exceeded: (spend|tpm|rpm)_(org|user|agent_provider|agent|provider|global)\b/.exec(raw);
+  if (own) return ownLimitMessage(own[1], own[2]);
   const msg = redactProviderText(raw);
   return `The model provider refused or failed this request${msg ? `: ${msg}` : "."}`;
 }

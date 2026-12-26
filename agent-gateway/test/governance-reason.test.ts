@@ -256,10 +256,9 @@ test("reason: a rate-limit pre-gate denial fails the step and never calls the pr
   assert.equal(result.ok, false);
   assert.match(result.error ?? "", /rate limit exceeded: spend_agent/);
   assert.equal(fetchMock.mock.calls.length, 0, "the provider must never be called after a pre-gate denial");
-  // Keyed by hostname (not provider.id) — matches the egress proxy's
-  // convention (new URL(upstreamBaseUrl).hostname), so a per-provider
-  // rate-limit policy matches regardless of pre-gate call site.
-  assert.deepEqual(rateLimitCalls, [[identity.tenantId, identity.agentId, "api.openai.com"]]);
+  // Keyed by provider id, like the egress proxy and the usage rows, so a
+  // per-provider policy matches whichever call site pre-gates it.
+  assert.deepEqual(rateLimitCalls, [[identity.tenantId, identity.agentId, "openai"]]);
   assert.equal(south.emitLlmUsageCalls.length, 0, "a denied call must not emit usage");
 });
 
@@ -329,7 +328,7 @@ test("Spend-caps CP4 reason: the pre-gate checker's 4th argument is the run iden
   const result = await bridge.reason("do something");
 
   assert.equal(result.ok, true, `expected ok, got error: ${result.error}`);
-  assert.deepEqual(rateLimitCalls, [[svcIdentity.tenantId, svcIdentity.agentId, "api.openai.com", "svc-alice-agent-uuid"]]);
+  assert.deepEqual(rateLimitCalls, [[svcIdentity.tenantId, svcIdentity.agentId, "openai", "svc-alice-agent-uuid"]]);
 });
 
 test("reason: an emit failure never fails an otherwise-successful reason step", async () => {
