@@ -1,11 +1,11 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, computed, onMounted } from "vue";
 import { listAssignments, assignRole, revokeRole, listMcpConnections, listAgents } from "../../api/admin.js";
 import { SECTIONS, subjectRef, principalKind } from "../../sections.js";
 import { filterTuples, filterPrincipals } from "../../utils/svc-filter.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import Modal from "../../components/ui/Modal.vue";
 import FormField from "../../components/ui/FormField.vue";
 import { useToast } from "../../components/ui/useToast.js";
@@ -200,46 +200,58 @@ function sectionTableCols(sec) {
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="admin" class="view-icon" />
-      <h1>Roles &amp; Assignments</h1>
-    </div>
-
+  <PageShell title="Roles &amp; Assignments" icon="i-lucide-shield-user">
     <!-- not-an-admin empty-state -->
-    <EmptyState
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="admin"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
       <!-- dev allow-all banner -->
-      <div v-if="!fgaEnabled" data-testid="fga-disabled-banner" class="banner-warn">
-        OpenFGA is disabled — dev allow-all mode. Role assignments are not enforced.
-      </div>
-
+      <UAlert
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        v-if="!fgaEnabled"
+        data-testid="fga-disabled-banner"
+      >
+        <template #description>
+          OpenFGA is disabled — dev allow-all mode. Role assignments are not enforced.
+        </template>
+      </UAlert>
       <!-- warnings -->
-      <div v-for="(w, i) in warnings" :key="i" class="banner-warn small">{{ w }}</div>
-
+      <UAlert
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        v-for="(w, i) in warnings"
+        :key="i"
+      >
+        <template #description>{{ w }}</template>
+      </UAlert>
       <!-- error -->
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
       <!-- sections -->
-      <div v-for="(sec, si) in SECTIONS" :key="sec.id" class="section">
-        <div class="section-header">
-          <span class="section-title">{{ sec.label }}</span>
-          <span class="section-blurb">{{ sec.blurb }}</span>
-          <button
-            :data-testid="`assign-btn-${si}`"
-            class="btn-primary"
-            @click="openDialog(sec)"
-          >
-            <Icon name="plus" /> Assign
-          </button>
+      <div v-for="(sec, si) in SECTIONS" :key="sec.id" class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="text-sm font-semibold text-highlighted">{{ sec.label }}</span>
+          <span class="order-last w-full text-sm text-muted sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
+            {{ sec.blurb }}
+          </span>
+          <UButton icon="i-lucide-plus" class="ms-auto" :data-testid="`assign-btn-${si}`" @click="openDialog(sec)">
+            Assign
+          </UButton>
         </div>
-
         <DataTable
           :columns="sectionTableCols(sec)"
           :rows="tuplesForSection(sec)"
@@ -247,68 +259,77 @@ function sectionTableCols(sec) {
           empty-text="No assignments."
           :row-attrs="{ 'data-testid': 'tuple-row' }"
         >
-          <template #row="{ row, index }">
-            <td
-              class="mono"
-              :title="displayNameById[row.user] && displayNameById[row.user] !== row.user ? row.user : undefined"
-            >{{ displayNameById[row.user] ?? row.user }}</td>
-            <td><span class="rel-badge">{{ row.relation }}</span></td>
-            <td
-              class="mono"
+          <template #user="{ row }">
+            <div
+              class="font-mono text-xs wrap-break-word"
+              :title="
+                displayNameById[row.user] && displayNameById[row.user] !== row.user ? row.user : undefined
+              "
+            >
+              {{ displayNameById[row.user] ?? row.user }}
+            </div>
+          </template>
+          <template #relation="{ row }">
+            <UBadge>{{ row.relation }}</UBadge>
+          </template>
+          <template #object="{ row }">
+            <div
+              class="font-mono text-xs wrap-break-word"
               :title="objectLabelDiffers(row.object) ? row.object : undefined"
-            >{{ objectLabel(row.object) }}</td>
-            <td class="right">
-              <button
+            >
+              {{ objectLabel(row.object) }}
+            </div>
+          </template>
+          <template #_actions="{ row, index }">
+            <div class="flex justify-end">
+              <UButton
+                color="error"
+                variant="soft"
+                size="sm"
+                icon="i-lucide-trash-2"
                 :data-testid="`revoke-${index}`"
-                class="btn-danger-sm"
                 @click="revoke(row)"
               >
-                <Icon name="trash" /> Revoke
-              </button>
-            </td>
+                Revoke
+              </UButton>
+            </div>
           </template>
         </DataTable>
       </div>
     </template>
-
     <!-- Assign dialog -->
     <Modal
       :open="!!dialogSection"
       :title="dialogSection ? `Assign — ${dialogSection.label}` : ''"
       @close="closeDialog"
     >
-      <div v-if="dialogSection" data-testid="assign-dialog">
-        <p class="hint">{{ dialogSection.blurb }}</p>
-
+      <div v-if="dialogSection" data-testid="assign-dialog" class="flex flex-col gap-4">
+        <p class="text-xs text-muted">{{ dialogSection.blurb }}</p>
         <FormField label="Relation">
-          <select v-model="dlgRelation">
-            <option v-for="r in dialogSection.relations" :key="r.name" :value="r.name">{{ r.name }}</option>
-          </select>
+          <SelectField
+            v-model="dlgRelation"
+            :items="[...dialogSection.relations.map((r) => ({ label: r.name, value: r.name }))]"
+            class="w-full sm:w-56"
+          />
         </FormField>
-
-        <FormField :label="`Object (${dialogSection.objectType}:…)`">
-          <select
+        <FormField group :label="`Object (${dialogSection.objectType}:…)`">
+          <SelectField
             v-if="dialogSection.objectType === 'mcp_connector'"
             data-testid="dialog-object-select"
             v-model="dlgObject"
-          >
-            <option value="" disabled>Select a connection…</option>
-            <option
-              v-for="c in mcpConnections"
-              :key="c.id"
-              :value="`mcp_connector:${c.id}`"
-            >{{ c.name }}</option>
-          </select>
-          <input
+            placeholder="Select a connection…"
+            :items="mcpConnections.map((c) => ({ label: c.name, value: `mcp_connector:${c.id}` }))"
+            class="w-full sm:w-56"
+          />
+          <UInput
             v-else
             data-testid="dialog-object"
             v-model="dlgObject"
             :placeholder="`${dialogSection.objectType}:…`"
           />
         </FormField>
-
         <FormField :label="`Subject (${currentRel?.subjects.join(' / ')})`" :error="dlgError">
-          <input
+          <UInput
             data-testid="dialog-subject"
             v-model="dlgSubject"
             list="subj-list"
@@ -319,76 +340,10 @@ function sectionTableCols(sec) {
           </datalist>
         </FormField>
       </div>
-
       <template #footer>
-        <button class="btn-ghost" @click="closeDialog">Cancel</button>
-        <button data-testid="dialog-submit" class="btn-primary" @click="submitAssign">Assign</button>
+        <UButton color="neutral" variant="ghost" @click="closeDialog">Cancel</UButton>
+        <UButton data-testid="dialog-submit" @click="submitAssign">Assign</UButton>
       </template>
     </Modal>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 900px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.banner-warn {
-  background: var(--fill-accent); border: 1px solid var(--accent-text);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--accent-text); font-size: 13px; margin-bottom: 16px;
-}
-.banner-warn.small { font-size: 12px; padding: 6px 10px; }
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.section { margin-bottom: 32px; }
-.section-header {
-  display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
-}
-.section-title { font-size: 15px; font-weight: 600; }
-.section-blurb { color: var(--text-muted); font-size: 12px; flex: 1; }
-
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.rel-badge {
-  background: var(--fill-muted); color: var(--ok);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 1px 7px; font-size: 12px;
-}
-.right { text-align: right; }
-
-/* ── buttons ─────────────────────────────────────────────────────────── */
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 6px 12px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-.btn-ghost {
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 6px 12px; font-size: 13px; cursor: pointer;
-}
-.btn-ghost:hover { background: var(--bg-hover); }
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px;
-  opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-/* ── dialog body ─────────────────────────────────────────────────────── */
-.hint { color: var(--text-muted); font-size: 12px; margin: 0 0 16px; }
-select, input {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px; font-family: var(--font-mono);
-}
-</style>

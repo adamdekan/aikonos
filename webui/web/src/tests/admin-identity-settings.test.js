@@ -8,6 +8,7 @@ vi.mock("../api/client.js", () => ({
 
 import IdentitySettings from "../views/admin/IdentitySettings.vue";
 import * as client from "../api/client.js";
+import { isChecked, setChecked } from "./ui.js";
 
 const CONFIG = { entries: [
   { key: "identity.enforce_user_bound", value: "audit" },
@@ -31,8 +32,8 @@ describe("IdentitySettings.vue", () => {
     mockGet();
     const w = mount(IdentitySettings);
     await flushPromises();
-    expect(w.find("[data-testid='identity-user-bound-toggle']").element.checked).toBe(false);
-    expect(w.find("[data-testid='identity-obo-toggle']").element.checked).toBe(true);
+    expect(isChecked(w.find("[data-testid='identity-user-bound-toggle']"))).toBe(false);
+    expect(isChecked(w.find("[data-testid='identity-obo-toggle']"))).toBe(true);
     expect(client.get).toHaveBeenCalledWith(
       "/admin/audit/query?event_type=aikonos.broker.user_bound.would_deny&limit=50");
     const rows = w.findAll("[data-testid='would-deny-row']");
@@ -72,7 +73,7 @@ describe("IdentitySettings.vue", () => {
     client.put.mockResolvedValue({});
     const w = mount(IdentitySettings);
     await flushPromises();
-    await w.find("[data-testid='identity-user-bound-toggle']").setValue(true);
+    await setChecked(w.find("[data-testid='identity-user-bound-toggle']"), true);
     await flushPromises();
     expect(client.put).toHaveBeenCalledWith("/admin/config", {
       body: { key: "identity.enforce_user_bound", value: "enforce" },
@@ -84,7 +85,7 @@ describe("IdentitySettings.vue", () => {
     client.put.mockRejectedValue(new Error("nope"));
     const w = mount(IdentitySettings);
     await flushPromises();
-    await w.find("[data-testid='identity-obo-toggle']").setValue(false);
+    await setChecked(w.find("[data-testid='identity-obo-toggle']"), false);
     await flushPromises();
     expect(w.find("[data-testid='identity-obo-error']").text()).toContain("nope");
   });

@@ -1,9 +1,11 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 // LLM provider catalog admin. The create
 // flow is a type-first wizard — family → connection details → models — because
 // every field below the family (endpoint shape, api-version, region, probe
 // route) is family-dependent, and a flat form made the admin guess which of
 // them applied. Editing skips step 1: the family is stored and immutable.
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, computed, onMounted } from "vue";
 import {
   listLlmProviders,
@@ -13,12 +15,9 @@ import {
   testLlmProvider,
 } from "../../api/admin.js";
 import { toMicros, fromMicros } from "../../lib/money.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import Modal from "../../components/ui/Modal.vue";
 import FormField from "../../components/ui/FormField.vue";
-import ToggleSwitch from "../../components/ui/ToggleSwitch.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -574,48 +573,57 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="cpu" class="view-icon" />
-      <h1>LLM Providers</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="LLM Providers" icon="i-lucide-cpu">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="settings"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
-      <section v-if="providers.length" class="defaults-card" data-testid="defaults-panel">
-        <h2>Defaults</h2>
-        <p class="muted small">
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
+      <section
+        v-if="providers.length"
+        class="flex flex-col gap-3 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+        data-testid="defaults-panel"
+      >
+        <h3 class="text-sm font-semibold text-highlighted">Defaults</h3>
+        <p class="text-muted text-xs">
           Which provider serves each capability. Options are limited to providers that can serve it.
         </p>
-        <div class="defaults-grid">
-          <label v-for="cap in shownCapabilities" :key="cap" class="defaults-row">
-            <span class="defaults-label">{{ CAPABILITY_LABELS[cap] }}</span>
-            <select
-              :value="defaults[cap] ?? ''"
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label
+            v-for="cap in shownCapabilities"
+            :key="cap"
+            class="flex flex-wrap items-center justify-between gap-2 text-sm"
+          >
+            <span>{{ CAPABILITY_LABELS[cap] }}</span>
+            <SelectField
+              :model-value="defaults[cap] ?? ''"
               :data-testid="`defaults-select-${cap}`"
-              @change="onDefaultChange(cap, $event.target.value)"
-            >
-              <option value="">—</option>
-              <option v-for="p in optionsFor(cap)" :key="p.id" :value="p.id">{{ p.name }}</option>
-            </select>
+              @update:model-value="onDefaultChange(cap, $event)"
+              :items="[
+                { label: '—', value: '' },
+                ...optionsFor(cap).map((p) => ({ label: p.name, value: p.id })),
+              ]"
+              class="w-full sm:w-56"
+            />
           </label>
         </div>
       </section>
-
-      <div class="toolbar">
-        <button class="btn-primary" data-testid="provider-create-btn" @click="openCreate">
-          <Icon name="plus" /> New Provider
-        </button>
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton icon="i-lucide-plus" data-testid="provider-create-btn" @click="openCreate">
+          New Provider
+        </UButton>
       </div>
-
       <DataTable
         :columns="TABLE_COLS"
         :rows="providers"
@@ -623,48 +631,62 @@ const TABLE_COLS = [
         empty-text="No providers configured."
         :row-attrs="{ 'data-testid': 'provider-row' }"
       >
-        <template #row="{ row }">
-          <td class="mono">
+        <template #name="{ row }">
+          <div class="font-mono text-xs wrap-break-word">
             {{ row.name }}
-            <span
-              v-if="unpriced(row)"
-              class="badge b-warn"
-              :data-testid="`unpriced-${row.id}`"
-            >unpriced — spend not tracked</span>
-          </td>
-          <td class="muted small">{{ familyLabel(row.api) }}</td>
-          <td class="mono small">{{ row.endpoint }}</td>
-          <td class="muted small">{{ modelSummary(row) }}</td>
-          <td class="center">
-            <span class="badge" :class="row.enabled ? 'b-ok' : 'b-off'">
+            <UBadge v-if="unpriced(row)" color="warning" :data-testid="`unpriced-${row.id}`">
+              unpriced — spend not tracked
+            </UBadge>
+          </div>
+        </template>
+        <template #_family="{ row }">
+          <div class="text-muted text-xs">{{ familyLabel(row.api) }}</div>
+        </template>
+        <template #endpoint="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.endpoint }}</div>
+        </template>
+        <template #_models="{ row }">
+          <div class="text-muted text-xs">{{ modelSummary(row) }}</div>
+        </template>
+        <template #_enabled="{ row }">
+          <div class="text-center">
+            <UBadge :color="row.enabled ? 'success' : 'neutral'">
               {{ row.enabled ? "yes" : "no" }}
-            </span>
-          </td>
-          <td class="center">
-            <span :class="(row.hasKey ?? row.has_key) ? 'key-yes' : 'key-no'">
+            </UBadge>
+          </div>
+        </template>
+        <template #_haskey="{ row }">
+          <div class="text-center">
+            <UBadge :color="(row.hasKey ?? row.has_key) ? 'success' : 'neutral'">
               {{ (row.hasKey ?? row.has_key) ? "✓" : "✗" }}
-            </span>
-          </td>
-          <td class="right actions">
-            <button
+            </UBadge>
+          </div>
+        </template>
+        <template #_actions="{ row }">
+          <div class="flex justify-end flex-wrap items-center gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :data-testid="`provider-edit-${row.id}`"
-              class="btn-secondary-sm"
               @click="openEdit(row)"
             >
               Edit
-            </button>
-            <button
+            </UButton>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               :data-testid="`provider-delete-${row.id}`"
-              class="btn-danger-sm"
               @click="remove(row)"
             >
-              <Icon name="trash" /> Delete
-            </button>
-          </td>
+              Delete
+            </UButton>
+          </div>
         </template>
       </DataTable>
     </template>
-
     <!-- Create wizard / Edit modal -->
     <Modal
       :open="showModal"
@@ -672,87 +694,80 @@ const TABLE_COLS = [
       size="wide"
       @close="closeModal"
     >
-      <div data-testid="provider-modal">
+      <div data-testid="provider-modal" class="flex flex-col gap-4">
         <!-- Step 1: family -->
         <template v-if="step === 'type'">
-          <p class="muted small step-intro">
-            Pick the provider type. It decides the endpoint shape, the required fields, and how
-            connection tests probe the server — and cannot be changed later.
+          <p class="text-sm text-muted">
+            Pick the provider type. It decides the endpoint shape, the required fields, and how connection
+            tests probe the server — and cannot be changed later.
           </p>
-          <div class="family-list">
+          <div class="grid gap-2 sm:grid-cols-2">
             <button
               v-for="f in FAMILIES"
               :key="f.api"
               type="button"
-              class="family-card"
-              :class="{ picked: fApi === f.api }"
+              :aria-pressed="fApi === f.api"
+              :class="[
+                'flex flex-col gap-0.5 rounded-lg border p-3 text-start text-sm transition-colors hover:bg-elevated',
+                fApi === f.api ? 'border-primary bg-primary/10' : 'border-default',
+              ]"
               :data-testid="`family-${f.api}`"
               @click="pickFamily(f.api)"
             >
-              <span class="family-name">{{ f.label }}</span>
-              <span class="muted small">{{ f.desc }}</span>
+              <span class="font-medium text-highlighted">{{ f.label }}</span>
+              <span class="text-muted text-xs">{{ f.desc }}</span>
             </button>
           </div>
         </template>
-
         <!-- Step 2: connection details -->
         <template v-else-if="step === 'details'">
           <FormField label="Type">
-            <p class="locked-family" data-testid="family-locked">
+            <p class="flex flex-col text-sm" data-testid="family-locked">
               <strong>{{ family?.label ?? fApi }}</strong>
-              <span class="muted small">{{ family?.desc }}</span>
+              <span class="text-muted text-xs">{{ family?.desc }}</span>
             </p>
           </FormField>
-
           <FormField label="ID">
-            <input
+            <UInput
               v-model="fId"
               placeholder="openrouter"
               data-testid="provider-id"
               :disabled="!!editId"
             />
           </FormField>
-
           <FormField label="Name">
-            <input v-model="fName" placeholder="OpenRouter" data-testid="provider-name" />
+            <UInput v-model="fName" placeholder="OpenRouter" data-testid="provider-name" />
           </FormField>
-
           <FormField v-if="fApi === 'aws-bedrock'" label="Region">
-            <input
+            <UInput
               v-model="fRegion"
               placeholder="us-east-1"
               data-testid="provider-region"
-              @input="onRegionInput"
+              @update:model-value="onRegionInput"
             />
-            <p class="muted small hint">
-              Stored as the provider's <code>region</code> config and used to derive the
-              endpoint below.
+            <p class="text-muted text-xs">
+              Stored as the provider's <code>region</code> config and used to derive the endpoint below.
             </p>
           </FormField>
-
           <FormField label="Endpoint">
-            <input
+            <UInput
               v-model="fEndpoint"
               :placeholder="family?.endpoint ?? 'https://api.openai.com/v1'"
               data-testid="provider-endpoint"
             />
           </FormField>
-
           <FormField v-if="fApi === 'azure-openai'" label="API Version">
-            <input
-              v-model="fApiVersion"
-              placeholder="2024-10-21"
-              data-testid="provider-api-version"
-            />
-            <p class="muted small hint">
+            <UInput v-model="fApiVersion" placeholder="2024-10-21" data-testid="provider-api-version" />
+            <p class="text-muted text-xs">
               Required for Azure. Each model ID is the Azure
               <strong>deployment name</strong>; requests go to
-              <code>{endpoint}/openai/deployments/&lt;deployment&gt;/chat/completions?api-version=&lt;version&gt;</code>.
+              <code
+                >{endpoint}/openai/deployments/&lt;deployment&gt;/chat/completions?api-version=&lt;version&gt;</code
+              >.
             </p>
           </FormField>
-
           <FormField label="API Key">
-            <input
+            <UInput
               v-model="fApiKey"
               type="password"
               :placeholder="editHasKey ? '•••• set — leave blank to keep' : 'Enter API key'"
@@ -760,25 +775,23 @@ const TABLE_COLS = [
               autocomplete="new-password"
             />
           </FormField>
-
-          <FormField label="Enabled">
-            <label class="checkbox-item">
-              <ToggleSwitch v-model="fEnabled" data-testid="provider-enabled" aria-label="Enabled" />
-              Enabled
-            </label>
-            <label class="checkbox-item">
-              <ToggleSwitch
-                v-model="fVisionCapable"
-                data-testid="provider-vision-capable"
-                aria-label="Vision capable"
-              />
-              Vision capable
-            </label>
+          <FormField group label="Enabled">
+            <USwitch
+              label="Enabled"
+              v-model="fEnabled"
+              data-testid="provider-enabled"
+              aria-label="Enabled"
+            />
+            <USwitch
+              label="Vision capable"
+              v-model="fVisionCapable"
+              data-testid="provider-vision-capable"
+              aria-label="Vision capable"
+            />
           </FormField>
-
-          <FormField label="Fallback pricing (per 1M tokens)">
-            <div class="pricing-row">
-              <input
+          <FormField group label="Fallback pricing (per 1M tokens)">
+            <div class="flex flex-wrap items-center gap-2">
+              <UInput
                 v-model="fPriceIn"
                 type="number"
                 step="any"
@@ -786,7 +799,7 @@ const TABLE_COLS = [
                 placeholder="input per 1M"
                 data-testid="provider-price-in"
               />
-              <input
+              <UInput
                 v-model="fPriceOut"
                 type="number"
                 step="any"
@@ -795,373 +808,259 @@ const TABLE_COLS = [
                 data-testid="provider-price-out"
               />
             </div>
-            <p class="muted small hint">
-              Used when a call reports no cost of its own and its model carries no pricing of its
-              own. 0 = unpriced — tokens still recorded, cost 0.
+            <p class="text-muted text-xs">
+              Used when a call reports no cost of its own and its model carries no pricing of its own. 0 =
+              unpriced — tokens still recorded, cost 0.
             </p>
           </FormField>
         </template>
-
         <!-- Step 3: models -->
         <template v-else>
-          <p class="muted small step-intro">
-            Each model declares what it does (<em>mode</em>) and, optionally, its own pricing.
-            Without per-model pricing, calls fall back to the provider rates from the previous step.
+          <p class="text-sm text-muted">
+            Each model declares what it does (<em>mode</em>) and, optionally, its own pricing. Without
+            per-model pricing, calls fall back to the provider rates from the previous step.
           </p>
-          <div class="models-repeater">
-            <div v-for="(m, idx) in fModels" :key="idx" class="model-card">
-              <div class="model-row">
-                <input
+          <div class="flex flex-col items-start gap-3">
+            <div
+              v-for="(m, idx) in fModels"
+              :key="idx"
+              class="flex w-full flex-col gap-3 rounded-md border border-default p-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <UInput
                   v-model="m.id"
                   placeholder="model-id"
-                  class="model-id"
+                  class="w-full sm:w-48"
                   :data-testid="`model-id-${idx}`"
                 />
-                <select
+                <SelectField
                   v-model="m.mode"
-                  class="model-mode"
                   :data-testid="`model-mode-${idx}`"
-                  @change="onModeChange(m)"
-                >
-                  <option v-for="mode in MODES" :key="mode" :value="mode">{{ mode }}</option>
-                </select>
-                <button
+                  @update:model-value="onModeChange(m)"
+                  :items="MODES.map((mode) => ({ label: mode, value: mode }))"
+                  class="w-full sm:w-56"
+                />
+                <UButton
+                  color="error"
+                  variant="soft"
+                  size="sm"
+                  icon="i-lucide-trash-2"
                   v-if="fModels.length > 1"
-                  class="btn-danger-sm row-remove"
                   type="button"
                   :data-testid="`model-remove-${idx}`"
                   @click="removeModelRow(idx)"
-                >
-                  <Icon name="trash" />
-                </button>
+                ></UButton>
               </div>
-              <div class="model-row">
-                <input
-                  v-model="m.maxTokens"
-                  type="number"
-                  step="1"
-                  min="0"
-                  placeholder="max out tokens"
-                  title="Max output tokens. 0 uses the server default. Raise it if a workflow reason step halts on a truncated response."
-                  :data-testid="`model-max-tokens-${idx}`"
-                />
-                <input
-                  v-model="m.contextWindow"
-                  type="number"
-                  step="1"
-                  min="0"
-                  placeholder="context window"
-                  title="Total context window in tokens. 0 = unknown."
-                  :data-testid="`model-context-window-${idx}`"
-                />
+              <div class="flex flex-wrap items-center gap-2">
+                <FormField label="Max output tokens" class="w-40 flex-1">
+                  <UInput
+                    v-model="m.maxTokens"
+                    type="number"
+                    step="1"
+                    min="0"
+                    placeholder="max out tokens"
+                    title="Max output tokens. 0 uses the server default. Raise it if a workflow reason step halts on a truncated response."
+                    :data-testid="`model-max-tokens-${idx}`"
+                  />
+                </FormField>
+                <FormField label="Context window" class="w-40 flex-1">
+                  <UInput
+                    v-model="m.contextWindow"
+                    type="number"
+                    step="1"
+                    min="0"
+                    placeholder="context window"
+                    title="Total context window in tokens. 0 = unknown."
+                    :data-testid="`model-context-window-${idx}`"
+                  />
+                </FormField>
               </div>
-              <label class="checkbox-item">
-                <ToggleSwitch
-                  v-model="m.priced"
-                  :data-testid="`model-pricing-toggle-${idx}`"
-                  aria-label="Custom pricing"
+              <USwitch
+                label="Custom pricing"
+                v-model="m.priced"
+                :data-testid="`model-pricing-toggle-${idx}`"
+                aria-label="Custom pricing"
+              />
+              <div v-if="m.priced" class="flex flex-col items-start gap-2 border-s-2 border-default ps-3">
+                <SelectField
+                  v-model="m.pricing.unit"
+                  :data-testid="`pricing-unit-${idx}`"
+                  :items="UNITS.map((u) => ({ label: u, value: u }))"
+                  class="w-full sm:w-56"
                 />
-                Custom pricing
-              </label>
-
-              <div v-if="m.priced" class="pricing-box">
-                <select v-model="m.pricing.unit" :data-testid="`pricing-unit-${idx}`">
-                  <option v-for="u in UNITS" :key="u" :value="u">{{ u }}</option>
-                </select>
-
                 <template v-if="isPerMTok(m)">
-                  <div class="pricing-row">
-                    <input
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UInput
                       v-model="m.pricing.in"
-                      type="number" step="any" min="0" placeholder="input per 1M"
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="input per 1M"
                       :data-testid="`pricing-in-${idx}`"
                     />
-                    <input
+                    <UInput
                       v-model="m.pricing.out"
-                      type="number" step="any" min="0" placeholder="output per 1M"
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="output per 1M"
                       :data-testid="`pricing-out-${idx}`"
                     />
                   </div>
-                  <div class="pricing-row">
-                    <input
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UInput
                       v-model="m.pricing.cacheRead"
-                      type="number" step="any" min="0" placeholder="cache read per 1M"
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="cache read per 1M"
                       :data-testid="`pricing-cache-read-${idx}`"
                     />
-                    <input
+                    <UInput
                       v-model="m.pricing.cacheWrite"
-                      type="number" step="any" min="0" placeholder="cache write per 1M"
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="cache write per 1M"
                       :data-testid="`pricing-cache-write-${idx}`"
                     />
                   </div>
                   <div
                     v-for="(t, tIdx) in m.pricing.tiers"
                     :key="tIdx"
-                    class="pricing-row"
+                    class="flex flex-wrap items-center gap-2"
                   >
-                    <input
+                    <UInput
                       v-model="t.minContextTokens"
-                      type="number" step="1" min="1" placeholder="from context tokens"
+                      type="number"
+                      step="1"
+                      min="1"
+                      placeholder="from context tokens"
                       :data-testid="`tier-min-${idx}-${tIdx}`"
                     />
-                    <input
+                    <UInput
                       v-model="t.in"
-                      type="number" step="any" min="0" placeholder="input per 1M"
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="input per 1M"
                       :data-testid="`tier-in-${idx}-${tIdx}`"
                     />
-                    <input
+                    <UInput
                       v-model="t.out"
-                      type="number" step="any" min="0" placeholder="output per 1M"
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="output per 1M"
                       :data-testid="`tier-out-${idx}-${tIdx}`"
                     />
-                    <button
-                      class="btn-danger-sm row-remove"
+                    <UButton
+                      color="error"
+                      variant="soft"
+                      size="sm"
+                      icon="i-lucide-trash-2"
                       type="button"
                       :data-testid="`tier-remove-${idx}-${tIdx}`"
                       @click="removeTier(m, tIdx)"
-                    >
-                      <Icon name="trash" />
-                    </button>
+                    ></UButton>
                   </div>
-                  <button
-                    class="btn-secondary-sm"
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    icon="i-lucide-plus"
                     type="button"
                     :data-testid="`tier-add-${idx}`"
                     @click="addTier(m)"
                   >
-                    <Icon name="plus" /> Add context tier
-                  </button>
+                    Add context tier
+                  </UButton>
                 </template>
-
-                <input
+                <UInput
                   v-else-if="m.pricing.unit !== 'free'"
                   v-model="m.pricing.in"
-                  type="number" step="any" min="0"
+                  type="number"
+                  step="any"
+                  min="0"
                   :placeholder="`price ${m.pricing.unit.replace('per_', 'per ')}`"
                   :data-testid="`pricing-in-${idx}`"
                 />
-                <p v-else class="muted small">Free — no charge is recorded for this model.</p>
+                <p v-else class="text-muted text-xs">Free — no charge is recorded for this model.</p>
               </div>
             </div>
-            <button
-              class="btn-secondary-sm"
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-plus"
               type="button"
               data-testid="model-add-btn"
               @click="addModelRow"
             >
-              <Icon name="plus" /> Add model
-            </button>
+              Add model
+            </UButton>
           </div>
-
           <FormField v-if="testModes.length > 1" label="Test as">
-            <select v-model="testModeSel" data-testid="test-mode-select">
-              <option v-for="mode in testModes" :key="mode" :value="mode">{{ mode }}</option>
-            </select>
-            <p class="muted small hint">
+            <SelectField
+              v-model="testModeSel"
+              data-testid="test-mode-select"
+              :items="testModes.map((mode) => ({ label: mode, value: mode }))"
+              class="w-full sm:w-56"
+            />
+            <p class="text-muted text-xs">
               Which modality Test connection probes — these models do not all serve the same one.
             </p>
           </FormField>
         </template>
-
-        <div v-if="formError" class="field-error" data-testid="provider-form-error">{{ formError }}</div>
-        <div
-          v-if="testResult"
-          class="test-result"
-          :class="testResult.ok ? 'test-ok' : 'test-err'"
-          data-testid="provider-test-result"
-        >
-          <Icon :name="testResult.ok ? 'check' : 'close'" />
-          {{ testResult.message }}
+        <div v-if="formError" class="text-sm text-error" data-testid="provider-form-error">
+          {{ formError }}
         </div>
+        <UAlert
+          v-if="testResult"
+          :color="testResult.ok ? 'success' : 'error'"
+          variant="subtle"
+          :icon="testResult.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-alert'"
+          data-testid="provider-test-result"
+          :description="testResult.message"
+        />
       </div>
-
       <template #footer>
-        <button class="btn-ghost" type="button" @click="closeModal">Cancel</button>
-        <button
+        <UButton color="neutral" variant="ghost" type="button" @click="closeModal">Cancel</UButton>
+        <UButton
+          color="neutral"
+          variant="ghost"
           v-if="hasBack"
-          class="btn-ghost"
           type="button"
           data-testid="wizard-back-btn"
           @click="backStep"
         >
           Back
-        </button>
-
+        </UButton>
         <template v-if="step === 'models'">
-          <button
-            class="btn-secondary"
+          <UButton
+            color="neutral"
+            variant="outline"
             type="button"
             data-testid="provider-test-btn"
             :disabled="testing"
             @click="testConnection"
           >
             {{ testing ? "Testing…" : "Test connection" }}
-          </button>
-          <button class="btn-primary" data-testid="provider-save-btn" @click="submit">
+          </UButton>
+          <UButton data-testid="provider-save-btn" @click="submit">
             {{ editId ? "Save" : "Create" }}
-          </button>
+          </UButton>
         </template>
-        <button
+        <UButton
           v-else
-          class="btn-primary"
           type="button"
           data-testid="wizard-next-btn"
           :disabled="step === 'type' && !fApi"
           @click="nextStep"
         >
           Next
-        </button>
+        </UButton>
       </template>
     </Modal>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 1000px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.toolbar { margin-bottom: 16px; }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.muted { color: var(--text-muted); font-size: 13px; }
-.small { font-size: 12px; }
-
-.defaults-card {
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 14px 16px; margin-bottom: 20px;
-}
-.defaults-card h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
-.defaults-card p { margin: 0 0 12px; }
-.defaults-grid {
-  display: grid; gap: 10px;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-}
-.defaults-row { display: flex; flex-direction: column; gap: 4px; }
-.defaults-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-.btn-primary:disabled { opacity: 0.5; cursor: default; }
-
-.btn-ghost {
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-ghost:hover { background: var(--bg-hover); }
-
-.btn-secondary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-secondary:hover { background: var(--bg-hover); }
-.btn-secondary:disabled { opacity: 0.6; cursor: default; }
-
-.btn-secondary-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--text-muted); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 3px 10px; cursor: pointer; font-size: 12px;
-}
-.btn-secondary-sm:hover { background: var(--bg-hover); color: var(--text); }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.center { text-align: center; }
-.right { text-align: right; }
-.actions { display: flex; gap: 6px; justify-content: flex-end; }
-
-.badge {
-  border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: 12px; border: 1px solid transparent;
-}
-.b-ok  { background: var(--fill-muted); color: var(--ok);   border-color: var(--ok); }
-.b-off { background: var(--fill-muted); color: var(--text-muted); border-color: var(--border); }
-.b-warn { background: var(--fill-danger); color: var(--danger); border-color: var(--danger); white-space: nowrap; }
-
-.key-yes { color: var(--ok);   font-weight: 600; font-size: 13px; }
-.key-no  { color: var(--danger); font-weight: 600; font-size: 13px; }
-
-select, input:not([type="checkbox"]):not([type="radio"]) {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-
-.checkbox-item {
-  display: flex; align-items: center; gap: 8px;
-  font-size: 13px; color: var(--text); cursor: pointer;
-}
-
-.field-error { color: var(--danger); font-size: 12px; margin-top: 8px; }
-
-.hint { margin: 6px 0 0; line-height: 1.4; }
-.hint code { font-family: var(--font-mono); font-size: 11px; word-break: break-all; }
-
-.step-intro { margin: 0 0 14px; line-height: 1.5; }
-
-.family-list { display: flex; flex-direction: column; gap: 8px; }
-.family-card {
-  display: flex; flex-direction: column; gap: 3px;
-  text-align: left; cursor: pointer;
-  background: transparent; color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 10px 12px;
-}
-.family-card:hover { background: var(--bg-hover); }
-.family-card.picked { border-color: var(--accent-text); }
-.family-name { font-size: 13px; font-weight: 600; }
-
-.locked-family { display: flex; flex-direction: column; gap: 3px; margin: 0; font-size: 13px; }
-
-.test-result {
-  display: flex; align-items: center; gap: 6px;
-  margin-top: 10px; padding: 8px 10px;
-  border-radius: var(--radius-sm); font-size: 12px;
-  border: 1px solid transparent; word-break: break-word;
-}
-.test-ok  { background: var(--fill-muted); color: var(--ok);     border-color: var(--ok); }
-.test-err { background: var(--fill-danger); color: var(--danger); border-color: var(--danger); }
-
-.pricing-row { display: flex; gap: 6px; }
-.pricing-row input { flex: 1; }
-
-.models-repeater { display: flex; flex-direction: column; gap: 10px; }
-
-.model-card {
-  display: flex; flex-direction: column; gap: 6px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 10px 12px;
-}
-
-.model-row { display: flex; gap: 6px; align-items: center; }
-.model-row input, .model-row select { flex: 1; }
-.model-id   { flex: 2 !important; }
-.model-mode { flex: 1 !important; min-width: 130px; }
-
-.pricing-box {
-  display: flex; flex-direction: column; gap: 6px;
-  border-top: 1px dashed var(--border); padding-top: 8px;
-}
-
-.row-remove { flex: 0 0 auto; padding: 3px 7px; }
-</style>

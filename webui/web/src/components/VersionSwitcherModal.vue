@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch } from "vue";
-import Icon from "./Icon.vue";
+import Modal from "./ui/Modal.vue";
 import { listVersions, pinVersion, clearPin, decideVersion } from "../api/workflows.js";
 
 const props = defineProps({
@@ -93,354 +93,74 @@ function close() {
 </script>
 
 <template>
-  <div v-if="visible && workflow" class="vsw-backdrop">
-    <div class="vsw-modal" role="dialog" aria-modal="true" aria-labelledby="vsw-modal-title">
-
-      <header class="vsw-header">
-        <Icon name="code" :size="16" />
-        <span id="vsw-modal-title" class="vsw-title">Versions — {{ workflow.name }}</span>
-        <button class="vsw-close" aria-label="Close" @click="close">
-          <Icon name="close" :size="14" />
-        </button>
-      </header>
-
-      <hr class="vsw-divider" />
-
-      <section class="vsw-body" data-testid="version-list">
-        <p v-if="loading" class="vsw-loading">Loading versions…</p>
-        <p v-else-if="loadError" class="vsw-error" role="alert" data-testid="load-error">{{ loadError }}</p>
-        <p v-else-if="versions.length === 0" class="vsw-empty">No versions found.</p>
-        <ul v-else class="version-list">
-          <li
-            v-for="v in versions"
-            :key="v.version"
-            class="version-item"
-            :class="{ 'version-item--active': v.version === workflow.version }"
-            data-testid="version-item"
-          >
-            <div class="version-info">
-              <span class="version-num">v{{ v.version }}</span>
-              <span
-                class="version-state"
-                :class="v.approvalState === 'approved' ? 'state-approved' : 'state-other'"
-              >{{ v.approvalState }}</span>
-              <span v-if="v.version === workflow.version" class="active-badge">active</span>
-            </div>
-            <div class="version-actions">
-              <button
-                v-if="v.approvalState === 'approved' && v.version !== workflow.version"
-                class="btn-pin"
-                :disabled="pinPending"
-                :data-testid="`btn-pin-${v.version}`"
-                @click="pin(v.version)"
-              >Pin</button>
-              <template v-if="v.approvalState === 'proposed' && workflow.isOwner">
-                <button
-                  class="btn-approve"
-                  :disabled="decidePending"
-                  :data-testid="`btn-approve-${v.version}`"
-                  @click="decide(v.version, true)"
-                >Approve</button>
-                <button
-                  class="btn-reject"
-                  :disabled="decidePending"
-                  :data-testid="`btn-reject-${v.version}`"
-                  @click="decide(v.version, false)"
-                >Reject</button>
-              </template>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <p v-if="actionError" class="vsw-error" role="alert" data-testid="action-error">{{ actionError }}</p>
-
-      <footer class="vsw-footer">
-        <button
-          class="btn-clear"
-          :disabled="clearPending"
-          data-testid="btn-clear-pin"
-          @click="clear"
+  <Modal :open="visible && !!workflow" :title="`Versions — ${workflow?.name ?? ''}`" @close="close">
+    <div data-testid="version-list">
+      <p v-if="loading" class="text-sm text-muted">Loading versions…</p>
+      <p v-else-if="loadError" class="text-sm text-error" role="alert" data-testid="load-error">
+        {{ loadError }}
+      </p>
+      <p v-else-if="versions.length === 0" class="text-sm text-muted">No versions found.</p>
+      <ul v-else class="max-h-96 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+        <li
+          v-for="v in versions"
+          :key="v.version"
+          :class="[
+            'flex flex-wrap items-center gap-2 px-3 py-2',
+            v.version === workflow?.version && 'bg-elevated',
+          ]"
+          data-testid="version-item"
         >
-          <Icon v-if="clearPending" name="spinner" :size="14" class="spin" />
-          {{ clearPending ? "Clearing…" : "Clear pin (use latest)" }}
-        </button>
-        <button class="btn-cancel" @click="close">Close</button>
-      </footer>
-
+          <span class="text-sm font-medium">v{{ v.version }}</span>
+          <UBadge :color="v.approvalState === 'approved' ? 'success' : 'neutral'">
+            {{ v.approvalState }}
+          </UBadge>
+          <UBadge v-if="v.version === workflow?.version" color="primary">active</UBadge>
+          <div class="ms-auto flex gap-2">
+            <UButton
+              v-if="v.approvalState === 'approved' && v.version !== workflow?.version"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :disabled="pinPending"
+              :data-testid="`btn-pin-${v.version}`"
+              label="Pin"
+              @click="pin(v.version)"
+            />
+            <template v-if="v.approvalState === 'proposed' && workflow?.isOwner">
+              <UButton
+                size="sm"
+                :disabled="decidePending"
+                :data-testid="`btn-approve-${v.version}`"
+                label="Approve"
+                @click="decide(v.version, true)"
+              />
+              <UButton
+                color="error"
+                variant="soft"
+                size="sm"
+                :disabled="decidePending"
+                :data-testid="`btn-reject-${v.version}`"
+                label="Reject"
+                @click="decide(v.version, false)"
+              />
+            </template>
+          </div>
+        </li>
+      </ul>
     </div>
-  </div>
+    <p v-if="actionError" class="text-sm text-error" role="alert" data-testid="action-error">
+      {{ actionError }}
+    </p>
+    <template #footer>
+      <UButton
+        color="neutral"
+        variant="outline"
+        :loading="clearPending"
+        data-testid="btn-clear-pin"
+        :label="clearPending ? 'Clearing…' : 'Clear pin (use latest)'"
+        @click="clear"
+      />
+      <UButton color="neutral" variant="ghost" label="Close" @click="close" />
+    </template>
+  </Modal>
 </template>
-
-<style scoped>
-.vsw-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.vsw-modal {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--space-4) var(--space-5);
-  min-width: 320px;
-  max-width: 480px;
-  width: 100%;
-  max-height: min(80vh, 560px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  overflow: hidden;
-}
-
-.vsw-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-  color: var(--text);
-  flex-shrink: 0;
-}
-
-.vsw-title {
-  flex: 1;
-  font-size: 0.9375rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.vsw-close {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  padding: var(--space-1);
-  display: flex;
-  align-items: center;
-}
-
-.vsw-divider {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: 0;
-  flex-shrink: 0;
-}
-
-.vsw-body {
-  overflow-y: auto;
-  /* basis auto (not 0): in the modal's auto-height flex column a 0 basis
-     collapses the body to 0 height and clips the list. */
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.vsw-loading,
-.vsw-empty {
-  font-size: 0.875rem;
-  color: var(--text-faint);
-  margin: 0;
-}
-
-.vsw-error {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--danger);
-  flex-shrink: 0;
-}
-
-.version-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.version-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.version-item--active {
-  border-color: var(--accent-text);
-  background: var(--fill-accent);
-}
-
-.version-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 1;
-}
-
-.version-num {
-  font-family: var(--font-mono);
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--text);
-}
-
-.version-state {
-  font-size: 0.6875rem;
-  padding: 0.125rem 0.375rem;
-  border-radius: 999px;
-  font-weight: 500;
-}
-
-.state-approved {
-  background: var(--fill-muted);
-  color: var(--ok);
-}
-
-.state-other {
-  background: var(--fill-muted);
-  color: var(--text-muted);
-}
-
-.active-badge {
-  font-size: 0.6875rem;
-  padding: 0.125rem 0.375rem;
-  border-radius: 999px;
-  background: var(--fill-accent);
-  color: var(--accent-text);
-  font-weight: 600;
-}
-
-.version-actions {
-  flex-shrink: 0;
-}
-
-.btn-pin {
-  padding: 0.25rem 0.625rem;
-  font-size: 0.8125rem;
-  font-family: var(--font-sans);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.btn-pin:not(:disabled):hover {
-  background: var(--fill-muted);
-}
-
-.btn-pin:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.vsw-footer {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: space-between;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
-  flex-shrink: 0;
-}
-
-.btn-clear {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.8125rem;
-  cursor: pointer;
-  background: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  transition: background 0.15s;
-}
-
-.btn-clear:not(:disabled):hover {
-  background: var(--fill-muted);
-  color: var(--text);
-}
-
-.btn-clear:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-cancel {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-  transition: background 0.15s;
-}
-
-.btn-cancel:hover {
-  background: var(--bg-hover);
-}
-
-.spin {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.btn-approve,
-.btn-reject {
-  padding: 0.25rem 0.625rem;
-  font-size: 0.8125rem;
-  font-family: var(--font-sans);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background 0.15s;
-  border: 1px solid transparent;
-}
-
-.btn-approve {
-  background: var(--fill-muted);
-  color: var(--ok);
-  border-color: var(--ok);
-}
-
-.btn-approve:not(:disabled):hover {
-  background: var(--ok);
-  color: var(--text-on-status);
-}
-
-.btn-reject {
-  background: var(--fill-muted);
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
-.btn-reject:not(:disabled):hover {
-  background: var(--danger);
-  color: var(--text-on-status);
-}
-
-.btn-approve:disabled,
-.btn-reject:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-</style>

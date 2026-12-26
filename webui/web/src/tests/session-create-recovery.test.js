@@ -32,7 +32,7 @@ import { useToast } from "../components/ui/useToast.js";
 beforeEach(() => {
   vi.clearAllMocks();
   setActivePinia(createPinia());
-  useToast().toasts.splice(0); // drain the module-level toast queue between tests
+  useToast().toasts.value = []; // drain the module-level toast queue between tests
 });
 
 function makeLifecycle(chatStore, sessionsStore) {
@@ -74,7 +74,7 @@ describe("useSessionLifecycle — maybeCreateSession recovery (CP4)", () => {
 
     expect(chatStore.activeSessionId).toBeNull();
     const toasts = useToast().toasts;
-    expect(toasts.some((t) => t.type === "error")).toBe(true);
+    expect(toasts.value.some((t) => t.color === "error")).toBe(true);
 
     // Second turn: activeSessionId is still null (not permanently stuck), so a new
     // attempt fires and this time the write succeeds.

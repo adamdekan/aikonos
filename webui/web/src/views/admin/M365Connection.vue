@@ -1,4 +1,5 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import {
   getM365Connection,
@@ -6,10 +7,7 @@ import {
   deleteM365Connection,
   testM365Connection,
 } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import FormField from "../../components/ui/FormField.vue";
-import ToggleSwitch from "../../components/ui/ToggleSwitch.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -138,64 +136,63 @@ async function disconnect() {
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="drive" class="view-icon" />
-      <h1>Microsoft 365</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Microsoft 365" icon="i-lucide-hard-drive">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="settings"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <p class="lede">
-        Connects this tenant to your Azure AD org so every user's OneDrive is reachable through
-        on-behalf-of (OBO) delegated access — no per-user connect step.
+      <p class="max-w-prose text-sm text-muted">
+        Connects this tenant to your Azure AD org so every user's OneDrive is reachable through on-behalf-of
+        (OBO) delegated access — no per-user connect step.
       </p>
-
-      <div class="help-box" data-testid="m365-help">
+      <div
+        class="flex max-w-prose flex-col gap-2 rounded-lg border border-default p-4 text-sm text-muted"
+        data-testid="m365-help"
+      >
         <p>
-          Use the <strong>same Entra app registration</strong> your users sign in with. Extend it
-          with delegated Microsoft Graph permissions <code>Files.ReadWrite</code> and
-          <code>offline_access</code>, add a client secret, then have a
-          <strong>tenant admin grant admin consent</strong> in the Entra portal — this app cannot
-          request consent on its own.
+          Use the <strong>same Entra app registration</strong> your users sign in with. Extend it with
+          delegated Microsoft Graph permissions <code>Files.ReadWrite</code> and <code>offline_access</code>,
+          add a client secret, then have a <strong>tenant admin grant admin consent</strong> in the Entra
+          portal — this app cannot request consent on its own.
         </p>
         <p>
-          <strong>Test connection</strong> runs a real OBO exchange with your own sign-in and
-          reports exactly what's missing: <code>AADSTS65001</code> means admin consent hasn't
-          been granted, <code>AADSTS7000215</code> means the client secret is wrong or expired,
-          and <code>AADSTS500011</code> means this app registration doesn't match your tenant.
+          <strong>Test connection</strong> runs a real OBO exchange with your own sign-in and reports exactly
+          what's missing: <code>AADSTS65001</code> means admin consent hasn't been granted,
+          <code>AADSTS7000215</code> means the client secret is wrong or expired, and
+          <code>AADSTS500011</code> means this app registration doesn't match your tenant.
         </p>
       </div>
-
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
-      <div class="form-card">
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
+      <div class="flex max-w-xl flex-col gap-4 p-4 rounded-lg border border-default bg-(--bg-elevated)">
         <FormField label="Entra tenant ID" required>
-          <input
+          <UInput
             v-model="fTenantId"
             placeholder="00000000-0000-0000-0000-000000000000"
             data-testid="m365-tenant-id"
             :disabled="loading"
           />
         </FormField>
-
         <FormField label="Application (client) ID" required>
-          <input
+          <UInput
             v-model="fClientId"
             placeholder="00000000-0000-0000-0000-000000000000"
             data-testid="m365-client-id"
             :disabled="loading"
           />
         </FormField>
-
         <FormField label="Client secret">
-          <input
+          <UInput
             v-model="fSecret"
             type="password"
             :placeholder="hasSecret ? '•••••• (unchanged)' : 'Enter client secret'"
@@ -204,154 +201,60 @@ async function disconnect() {
             :disabled="loading"
           />
         </FormField>
-
         <FormField label="Enabled">
-          <label class="checkbox-item">
-            <ToggleSwitch
-              v-model="fEnabled"
-              data-testid="m365-enabled"
-              aria-label="Enabled"
-              :disabled="loading"
-            />
-            Enabled
-          </label>
+          <USwitch
+            label="Enabled"
+            v-model="fEnabled"
+            data-testid="m365-enabled"
+            aria-label="Enabled"
+            :disabled="loading"
+          />
         </FormField>
-
-        <p v-if="updatedBy" class="setting-meta">
-          Last changed by <span class="mono">{{ updatedBy }}</span>
+        <p v-if="updatedBy" class="text-xs text-dimmed">
+          Last changed by <span class="font-mono text-xs break-all">{{ updatedBy }}</span>
           <span v-if="updatedAt"> on {{ updatedAt }}</span>
         </p>
-
-        <div v-if="formError" class="field-error">{{ formError }}</div>
-        <div
+        <div v-if="formError" class="text-sm text-error">{{ formError }}</div>
+        <UAlert
           v-if="testResult"
-          class="test-result"
-          :class="testResult.ok ? 'test-ok' : 'test-err'"
+          :color="testResult.ok ? 'success' : 'error'"
+          variant="subtle"
+          :icon="testResult.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-alert'"
           data-testid="m365-test-result"
-        >
-          <Icon :name="testResult.ok ? 'check' : 'close'" />
-          {{ testResult.message }}
-        </div>
-
-        <div class="actions">
-          <button
-            class="btn-secondary"
+          :description="testResult.message"
+        />
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
             type="button"
             data-testid="m365-test-btn"
             :disabled="testing || loading"
             @click="testConnection"
           >
             {{ testing ? "Testing…" : "Test connection" }}
-          </button>
-          <button
-            class="btn-danger-sm"
+          </UButton>
+          <UButton
+            color="error"
+            variant="soft"
+            size="sm"
             type="button"
             data-testid="m365-disconnect-btn"
             :disabled="deleting || loading"
             @click="disconnect"
           >
             Disconnect
-          </button>
-          <button
-            class="btn-primary"
+          </UButton>
+          <UButton
             type="button"
             data-testid="m365-save-btn"
             :disabled="saving || loading"
             @click="submit"
           >
             {{ saving ? "Saving…" : "Save" }}
-          </button>
+          </UButton>
         </div>
       </div>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 800px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.lede {
-  color: var(--text-muted); font-size: 13px; line-height: 1.6;
-  margin: 0 0 16px; max-width: 68ch;
-}
-
-.help-box {
-  background: var(--bg-elevated); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 14px 16px; margin-bottom: 20px;
-}
-.help-box p { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: var(--text-muted); max-width: 68ch; }
-.help-box p:last-child { margin-bottom: 0; }
-.help-box code {
-  font-family: var(--font-mono); font-size: 12px;
-  background: var(--fill-muted); padding: 1px 5px; border-radius: 4px;
-}
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.form-card {
-  display: flex; flex-direction: column; gap: 14px;
-  background: var(--bg-elevated); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 20px;
-}
-
-.checkbox-item {
-  display: flex; align-items: center; gap: 8px;
-  font-size: 13px; color: var(--text); cursor: pointer;
-}
-
-.setting-meta { color: var(--text-faint); font-size: 12px; margin: 0; }
-.mono { font-family: var(--font-mono); }
-
-.field-error { color: var(--danger); font-size: 12px; }
-
-.test-result {
-  display: flex; align-items: center; gap: 6px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm); font-size: 12px;
-  border: 1px solid transparent; word-break: break-word;
-}
-.test-ok  { background: var(--fill-muted); color: var(--ok);     border-color: var(--ok); }
-.test-err { background: var(--fill-danger); color: var(--danger); border-color: var(--danger); }
-
-.actions { display: flex; gap: 8px; justify-content: flex-end; }
-
-input {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-.btn-primary:disabled { opacity: 0.6; cursor: default; }
-
-.btn-secondary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-secondary:hover { background: var(--bg-hover); }
-.btn-secondary:disabled { opacity: 0.6; cursor: default; }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 7px 13px; cursor: pointer; font-size: 13px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-.btn-danger-sm:disabled { opacity: 0.4; cursor: default; }
-</style>

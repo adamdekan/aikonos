@@ -29,6 +29,7 @@ vi.mock("../api/admin.js", () => ({
 
 import Skills from "../views/admin/Skills.vue";
 import * as adminApi from "../api/admin.js";
+import { choose } from "./ui.js";
 
 const SAMPLE_SKILLS = [
   {
@@ -140,7 +141,7 @@ describe("Skills.vue", () => {
     await flushPromises();
 
     await w.find("[data-testid='custom-tool-id']").setValue("mcp:conn:tool");
-    await w.find("[data-testid='custom-effect-class']").setValue("write_external");
+    await choose(w.find("[data-testid='custom-effect-class']"), "write_external");
     await w.find("[data-testid='custom-add-btn']").trigger("click");
     await flushPromises();
 

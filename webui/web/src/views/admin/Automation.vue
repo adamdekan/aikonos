@@ -1,9 +1,7 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import { getOrgSettings, updateOrgSettings } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
-import ToggleSwitch from "../../components/ui/ToggleSwitch.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -60,43 +58,45 @@ async function setUnattended(next) {
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="bot" class="view-icon" />
-      <h1>Automation Controls</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Automation Controls" icon="i-lucide-bot">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="settings"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <p class="lede">
-        Org-wide controls over how much your agents may act without a human in the loop.
-        These settings sit above per-agent configuration — when a control is off here, no
-        agent can opt back into it.
+      <p class="max-w-prose text-sm text-muted">
+        Org-wide controls over how much your agents may act without a human in the loop. These settings sit
+        above per-agent configuration — when a control is off here, no agent can opt back into it.
       </p>
-
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
-      <div class="setting-row" data-testid="unattended-row">
-        <div class="setting-text">
-          <div class="setting-title">Allow unattended (auto-approve) mode</div>
-          <p class="setting-desc">
-            When enabled, agents configured with <code>approval_mode: auto</code> may invoke
-            tools without per-action approval during interactive chat. This increases exposure
-            to prompt injection — content from a fetched page or connector could steer the
-            agent to act without a person confirming. Turn this off to force every interactive
-            run through human-in-the-loop approval, regardless of agent configuration.
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
+      <div
+        class="flex items-start justify-between gap-6 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+        data-testid="unattended-row"
+      >
+        <div class="flex min-w-0 flex-col gap-1">
+          <div class="text-sm font-medium text-highlighted">Allow unattended (auto-approve) mode</div>
+          <p class="max-w-prose text-sm text-muted">
+            When enabled, agents configured with <code>approval_mode: auto</code> may invoke tools without
+            per-action approval during interactive chat. This increases exposure to prompt injection — content
+            from a fetched page or connector could steer the agent to act without a person confirming. Turn
+            this off to force every interactive run through human-in-the-loop approval, regardless of agent
+            configuration.
           </p>
-          <p v-if="updatedBy" class="setting-meta">
-            Last changed by <span class="mono">{{ updatedBy }}</span>
+          <p v-if="updatedBy" class="text-xs text-dimmed">
+            Last changed by <span class="font-mono text-xs break-all">{{ updatedBy }}</span>
           </p>
         </div>
-        <ToggleSwitch
+        <USwitch
           :model-value="unattendedAllowed"
           :disabled="saving || loading"
           aria-label="Allow unattended auto-approve mode"
@@ -105,42 +105,5 @@ async function setUnattended(next) {
         />
       </div>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 800px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.lede {
-  color: var(--text-muted); font-size: 13px; line-height: 1.6;
-  margin: 0 0 20px; max-width: 68ch;
-}
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.setting-row {
-  display: flex; align-items: flex-start; gap: 20px;
-  padding: 18px 20px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.setting-text { flex: 1; }
-.setting-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
-.setting-desc {
-  color: var(--text-muted); font-size: 13px; line-height: 1.6; margin: 0; max-width: 62ch;
-}
-.setting-desc code {
-  font-family: var(--font-mono); font-size: 12px;
-  background: var(--fill-muted); padding: 1px 5px; border-radius: 4px;
-}
-.setting-meta { color: var(--text-faint); font-size: 12px; margin: 8px 0 0; }
-.mono { font-family: var(--font-mono); }
-</style>

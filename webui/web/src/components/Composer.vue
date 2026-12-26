@@ -1,7 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import Icon from "./Icon.vue";
 import WorkspaceFolderPicker from "./WorkspaceFolderPicker.vue";
 import { uploadFile, createDir } from "../api/files.js";
 import { fileToBase64 } from "../lib/base64.js";
@@ -38,31 +37,19 @@ const workspaceControlVisible = computed(
 
 const workspaceLabel = computed(() =>
   workspaceBackend.value === "onedrive"
-    ? `Working folder: OneDrive · /${onedriveFolderPath.value} ▾`
-    : "Working folder: Local ▾",
+    ? `Working folder: OneDrive · /${onedriveFolderPath.value}`
+    : "Working folder: Local",
 );
 
-const workspaceMenuOpen = ref(false);
-const workspaceControlRef = ref(null);
 const folderPickerVisible = ref(false);
 
-// Outside-click dismissal for the workspace menu — mirrors SessionItem.vue's
-// idiom: a document-level capturing click listener, close when the click
-// target lands outside the containing element.
-function onWorkspaceDocClick(e) {
-  if (
-    workspaceMenuOpen.value &&
-    workspaceControlRef.value &&
-    !workspaceControlRef.value.contains(e.target)
-  ) {
-    workspaceMenuOpen.value = false;
-  }
-}
-onMounted(() => document.addEventListener("click", onWorkspaceDocClick, true));
-onUnmounted(() => document.removeEventListener("click", onWorkspaceDocClick, true));
+const workspaceMenu = [
+  { label: "Local workspace", icon: "i-lucide-folder", "data-testid": "workspace-menu-local", onSelect: chooseLocal },
+  { label: "OneDrive folder…", icon: "i-lucide-cloud", "data-testid": "workspace-menu-onedrive", onSelect: openFolderPicker },
+];
 
 async function chooseLocal() {
-  workspaceMenuOpen.value = false;
+  
   try {
     await workspaceStore.setBackend({ backend: "local" });
   } catch (err) {
@@ -71,7 +58,7 @@ async function chooseLocal() {
 }
 
 function openFolderPicker() {
-  workspaceMenuOpen.value = false;
+  
   folderPickerVisible.value = true;
 }
 
@@ -130,7 +117,8 @@ function selectBundle(bundle) {
 
 // ── @/# mention palette ─────────────────────────────────────────────────────
 
-const textareaRef = ref(null);
+const fieldRef = ref(null); // UTextarea
+const textareaRef = computed(() => fieldRef.value?.textareaRef ?? null);
 
 function focusInput() {
   if (props.disabled) return;
@@ -165,7 +153,7 @@ onMounted(() => {
     hintFade = setTimeout(() => {
       hintIndex.value = (hintIndex.value + 1) % HINTS.length;
       hintVisible.value = true; // fade in
-    }, 300); // matches .composer-hint transition duration
+    }, 300); // matches the hint's transition duration
   }, 5000);
 });
 onUnmounted(() => {
@@ -463,34 +451,36 @@ function onKeydown(e) {
 </script>
 
 <template>
-  <form class="composer" @submit.prevent="doSubmit()">
+  <form
+    class="relative rounded-lg border border-default bg-(--bg-elevated) p-2 focus-within:border-(--ui-border-accented)"
+    @submit.prevent="doSubmit()"
+  >
     <!-- /command palette — shown when value starts with / and grants match -->
     <ul
       v-if="paletteOpen"
-      class="skill-palette"
+      class="scroll-min absolute inset-x-0 bottom-full z-10 mb-1 max-h-56 overflow-y-auto rounded-lg border border-default bg-(--bg-elevated) p-1 shadow-lg"
       data-testid="skill-palette"
     >
       <li
         v-for="(bundle, idx) in paletteItems"
         :key="bundle.id"
-        class="palette-item"
-        :class="{ 'palette-item--highlighted': idx === paletteIndex }"
+        class="palette-item flex cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-1.5"
+        :class="{ 'palette-item--highlighted bg-elevated': idx === paletteIndex }"
         data-testid="palette-item"
         @mousedown.prevent="selectBundle(bundle)"
         @mouseenter="paletteIndex = idx"
       >
-        <span class="palette-name">{{ bundle.name }}</span>
-        <span v-if="bundle.personal" class="palette-badge">personal</span>
-        <span v-if="bundle.description" class="palette-desc">{{ bundle.description }}</span>
+        <span class="text-sm font-medium">{{ bundle.name }}</span>
+        <UBadge v-if="bundle.personal" class="self-start">personal</UBadge>
+        <span v-if="bundle.description" class="text-xs text-muted">{{ bundle.description }}</span>
       </li>
     </ul>
-
     <!-- @/# mention palette -->
     <ul
       v-if="mentionOpen"
       :id="mentionListboxId"
       role="listbox"
-      class="skill-palette"
+      class="scroll-min absolute inset-x-0 bottom-full z-10 mb-1 max-h-56 overflow-y-auto rounded-lg border border-default bg-(--bg-elevated) p-1 shadow-lg"
       data-testid="mention-palette"
     >
       <li
@@ -499,48 +489,55 @@ function onKeydown(e) {
         :id="mentionOptionId(idx)"
         role="option"
         :aria-selected="idx === highlightedIndex"
-        class="palette-item"
-        :class="{ 'palette-item--highlighted': idx === highlightedIndex }"
+        class="palette-item flex cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-1.5"
+        :class="{ 'palette-item--highlighted bg-elevated': idx === highlightedIndex }"
         data-testid="mention-item"
         @mousedown.prevent="selectMention(item)"
       >
         <template v-if="mention.kind === '@' && item.groupId != null">
-          <span class="palette-name">{{ item.displayName }}</span>
-          <span class="palette-desc">group · {{ item.memberCount }} people</span>
+          <span class="text-sm font-medium">{{ item.displayName }}</span>
+          <span class="text-xs text-muted">group · {{ item.memberCount }} people</span>
         </template>
         <template v-else-if="mention.kind === '@'">
-          <span class="palette-name">{{ item.displayName }}</span>
-          <span class="palette-desc">{{ item.userId }}</span>
+          <span class="text-sm font-medium">{{ item.displayName }}</span>
+          <span class="text-xs text-muted">{{ item.userId }}</span>
         </template>
         <template v-else>
-          <span class="palette-name">{{ item.path }}</span>
+          <span class="text-sm font-medium">{{ item.path }}</span>
         </template>
       </li>
     </ul>
-
     <!-- Animated hint overlay: only while the input is empty. Native placeholder
          is suppressed so this crossfading hint is the sole visible prompt. -->
     <div
       v-if="!modelValue"
-      class="composer-hint"
-      :class="{ 'composer-hint--hidden': !hintVisible }"
+      :class="[
+        'pointer-events-none absolute start-4 top-3.5 max-w-[calc(100%-7rem)] truncate text-base/5 text-dimmed transition-opacity duration-300 sm:text-sm/5',
+        !hintVisible && 'opacity-0',
+      ]"
       data-testid="composer-hint"
       aria-hidden="true"
-    >{{ currentHint }}</div>
-
-    <textarea
-      ref="textareaRef"
-      class="composer-input"
-      :value="modelValue"
+    >
+      {{ currentHint }}
+    </div>
+    <UTextarea
+      ref="fieldRef"
+      class="w-full"
+      variant="none"
+      size="lg"
+      :model-value="modelValue"
       :disabled="disabled || running"
-      :placeholder="''"
+      placeholder=""
       :aria-label="placeholder"
       role="combobox"
       aria-haspopup="listbox"
       :aria-expanded="mentionOpen"
       :aria-controls="mentionOpen ? mentionListboxId : undefined"
       :aria-activedescendant="activeDescendantId"
-      rows="1"
+      :rows="1"
+      :maxrows="8"
+      autoresize
+      :ui="{ base: 'composer-input ps-2 pe-20' }"
       @input="onInput"
       @keydown="onKeydown"
       @keydown.enter="onEnter"
@@ -549,316 +546,54 @@ function onKeydown(e) {
       ref="attachImageInputRef"
       type="file"
       accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.md,.txt,.json,.rtf,.odt,.ods,.odp"
-      class="attach-image-input-hidden"
+      class="hidden"
       data-testid="attach-image-input"
       @change="onAttachImageChange"
     />
-    <button
-      type="button"
-      class="composer-attach"
-      :disabled="disabled"
-      data-testid="attach-image-btn"
-      aria-label="Attach file"
-      @click="triggerAttachImage"
-    >
-      <Icon name="upload" :size="16" />
-    </button>
-    <button
-      v-if="!running"
-      type="submit"
-      class="composer-send"
-      :disabled="disabled"
-      aria-label="Send"
-    >
-      <Icon name="send" :size="16" />
-    </button>
-    <button
-      v-else
-      type="button"
-      class="composer-send composer-stop"
-      @click="emit('stop')"
-      aria-label="Stop"
-    >
-      <Icon name="stop" :size="16" />
-    </button>
-  </form>
-
-  <div
-    v-if="workspaceControlVisible"
-    ref="workspaceControlRef"
-    class="workspace-control"
-    data-testid="workspace-control"
-  >
-    <button
-      type="button"
-      class="workspace-control-btn"
-      data-testid="workspace-control-btn"
-      aria-haspopup="true"
-      :aria-expanded="workspaceMenuOpen"
-      @click="workspaceMenuOpen = !workspaceMenuOpen"
-    >{{ workspaceLabel }}</button>
-    <!-- Plain buttons, no menu role — no arrow-key navigation is implemented,
-         so promising role="menu"/"menuitem" keyboard behavior would be false
-         advertising to assistive tech. -->
-    <div v-if="workspaceMenuOpen" class="workspace-menu" data-testid="workspace-menu">
-      <button
-        type="button"
-        class="workspace-menu-item"
-        data-testid="workspace-menu-local"
-        @click="chooseLocal"
-      >Local workspace</button>
-      <button
-        type="button"
-        class="workspace-menu-item"
-        data-testid="workspace-menu-onedrive"
-        @click="openFolderPicker"
-      >OneDrive folder…</button>
+    <div class="absolute end-2 bottom-2 flex items-center gap-1">
+      <UButton
+        icon="i-lucide-paperclip"
+        color="neutral"
+        variant="ghost"
+        class="text-muted"
+        :disabled="disabled"
+        data-testid="attach-image-btn"
+        title="Attach file"
+        aria-label="Attach file"
+        @click="triggerAttachImage"
+      />
+      <UButton
+        v-if="!running"
+        type="submit"
+        icon="i-lucide-send"
+        :disabled="disabled"
+        aria-label="Send"
+      />
+      <UButton
+        v-else
+        icon="i-lucide-square"
+        class="composer-stop"
+        aria-label="Stop"
+        @click="emit('stop')"
+      />
     </div>
+  </form>
+  <div v-if="workspaceControlVisible" class="flex" data-testid="workspace-control">
+    <UDropdownMenu :items="workspaceMenu" :content="{ align: 'start', side: 'top' }">
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        class="text-muted"
+        trailing-icon="i-lucide-chevron-down"
+        data-testid="workspace-control-btn"
+        :label="workspaceLabel"
+      />
+    </UDropdownMenu>
   </div>
-
   <WorkspaceFolderPicker
     :visible="folderPickerVisible"
     @close="folderPickerVisible = false"
     @select="onFolderSelected"
   />
 </template>
-
-<style scoped>
-.composer {
-  padding: 0.75rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  position: relative;
-}
-
-.skill-palette {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  list-style: none;
-  margin: 0;
-  padding: 0.25rem 0;
-  z-index: 100;
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-.palette-item {
-  display: flex;
-  flex-direction: column;
-  padding: 0.45rem 0.75rem;
-  cursor: pointer;
-  gap: 2px;
-}
-
-.palette-item:hover,
-.palette-item--highlighted {
-  background: var(--bg-hover);
-}
-
-.palette-name {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--text);
-}
-
-.palette-desc {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
-.palette-badge {
-  align-self: flex-start;
-  font-size: 0.625rem;
-  color: var(--text-muted);
-  background: var(--bg-hover);
-  border-radius: var(--radius-sm);
-  padding: 0 0.35rem;
-  line-height: 1.4;
-}
-
-.composer-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  resize: none;
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  max-height: 200px;
-  overflow-y: auto;
-  field-sizing: content;
-  width: 100%;
-  /* Symmetric vertical padding so the caret (which spans the full 1.5em line box)
-     sits with breathing room instead of filling the input edge-to-edge; reserve
-     room on the right so text never runs under the absolutely-positioned
-     attach/send buttons. */
-  padding: 0.375rem 4.75rem 0.375rem 0;
-  /* Chromium collapses a :disabled empty field-sizing:content textarea below one
-     line box; the run-in-progress state (value cleared + disabled) hit exactly
-     that, shrinking the footer and displacing the buttons. Pin one line box
-     (1.5em line-height) + the vertical padding as the floor. */
-  min-height: calc(1.5em + 0.75rem);
-}
-
-.composer-input::placeholder {
-  color: var(--text-faint);
-}
-
-.composer-hint {
-  position: absolute;
-  left: 0.75rem;
-  /* form padding (0.75rem) + textarea top padding (0.375rem) so the hint sits on
-     the first text line, aligned with where the empty-input caret renders. */
-  top: calc(0.75rem + 0.375rem);
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  color: var(--text-faint);
-  pointer-events: none;
-  transition: opacity 0.3s ease;
-  opacity: 1;
-  /* stay clear of the attach/send buttons */
-  max-width: calc(100% - 5.5rem);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.composer-hint--hidden {
-  opacity: 0;
-}
-
-.composer-input:disabled {
-  opacity: 0.5;
-}
-
-.attach-image-input-hidden {
-  position: absolute;
-  width: 0;
-  height: 0;
-  opacity: 0;
-  overflow: hidden;
-}
-
-.composer-attach {
-  position: absolute;
-  right: 3rem;
-  bottom: 0.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  background: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.composer-attach:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.composer-attach:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.composer-send {
-  position: absolute;
-  right: 0.75rem;
-  bottom: 0.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  background: var(--accent);
-  color: var(--text-on-accent);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.composer-send:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.composer-send:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.composer-stop {
-  background: var(--accent);
-}
-
-.composer-stop:hover {
-  background: var(--accent-hover);
-}
-
-.workspace-control {
-  position: relative;
-  margin-top: 0.375rem;
-  display: flex;
-}
-
-.workspace-control-btn {
-  background: transparent;
-  border: none;
-  padding: 0.125rem 0.25rem;
-  color: var(--text-muted);
-  font-family: var(--font-sans);
-  font-size: 0.75rem;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-
-.workspace-control-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.workspace-menu {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0.25rem 0;
-  z-index: 100;
-  min-width: 180px;
-}
-
-.workspace-menu-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
-  padding: 0.45rem 0.75rem;
-  cursor: pointer;
-  font-family: var(--font-sans);
-  font-size: 0.8125rem;
-  color: var(--text);
-}
-
-.workspace-menu-item:hover {
-  background: var(--bg-hover);
-}
-</style>

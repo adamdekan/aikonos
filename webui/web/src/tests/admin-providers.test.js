@@ -18,6 +18,7 @@ vi.mock("../api/admin.js", () => ({
 import Providers from "../views/admin/Providers.vue";
 import * as adminApi from "../api/admin.js";
 import { useToast } from "../components/ui/useToast.js";
+import { choose, selectOptions, selectValue } from "./ui.js";
 
 function makeRouter() {
   return createRouter({
@@ -78,11 +79,10 @@ function setupPinia() {
   useUserStore().setFromProfile({ email: "admin@example.com", sub: "admin@example.com" });
   vi.clearAllMocks();
   const { toasts } = useToast();
-  toasts.splice(0);
+  toasts.value = [];
 }
 
 function teardown() {
-  document.body.innerHTML = "";
   vi.restoreAllMocks();
 }
 
@@ -288,11 +288,11 @@ describe("Providers.vue — per-model mode and pricing", () => {
     fillDetails();
     await toModels("dall-e-3");
 
-    setField("model-mode-0", "image_generation", "change");
+    await choose("model-mode-0", "image_generation");
     await flushPromises();
     await click("model-pricing-toggle-0");
 
-    expect(q("pricing-unit-0").value).toBe("per_image");
+    expect(selectValue("pricing-unit-0")).toBe("per_image");
     // A single per-unit amount — no output/cache side for a non-token unit.
     expect(q("pricing-out-0")).toBeNull();
     expect(q("pricing-cache-read-0")).toBeNull();
@@ -333,7 +333,7 @@ describe("Providers.vue — per-model mode and pricing", () => {
     fillDetails();
     await toModels("dall-e-3");
 
-    setField("model-mode-0", "image_generation", "change");
+    await choose("model-mode-0", "image_generation");
     await flushPromises();
     await click("model-pricing-toggle-0");
     setField("pricing-in-0", "0.04");
@@ -360,10 +360,10 @@ describe("Providers.vue — per-model mode and pricing", () => {
     fillDetails();
     await toModels("omni-moderation");
 
-    setField("model-mode-0", "moderation", "change");
+    await choose("model-mode-0", "moderation");
     await flushPromises();
     await click("model-pricing-toggle-0");
-    expect(q("pricing-unit-0").value).toBe("free");
+    expect(selectValue("pricing-unit-0")).toBe("free");
     expect(q("pricing-in-0")).toBeNull();
 
     await click("provider-save-btn");
@@ -534,9 +534,9 @@ describe("Providers.vue — edit round-trip", () => {
     await click("wizard-next-btn");
     expect(q("model-max-tokens-0").value).toBe("32000");
     expect(q("model-context-window-0").value).toBe("400000");
-    expect(q("model-mode-0").value).toBe("chat");
+    expect(selectValue("model-mode-0")).toBe("chat");
     // An existing pricing block opens the sub-form pre-filled in major units.
-    expect(q("pricing-unit-0").value).toBe("per_mtok");
+    expect(selectValue("pricing-unit-0")).toBe("per_mtok");
     expect(q("pricing-in-0").value).toBe("2.2");
     expect(q("pricing-cache-write-0").value).toBe("2.75");
     expect(q("tier-min-0-0").value).toBe("200000");
@@ -641,10 +641,10 @@ describe("Providers.vue — defaults panel", () => {
     });
     await mountView();
 
-    expect(q("defaults-select-chat").value).toBe("chatty");
-    expect(q("defaults-select-vision").value).toBe("seer");
-    expect(q("defaults-select-embedding").value).toBe("embed");
-    expect(q("defaults-select-fallback").value).toBe("");
+    expect(selectValue("defaults-select-chat")).toBe("chatty");
+    expect(selectValue("defaults-select-vision")).toBe("seer");
+    expect(selectValue("defaults-select-embedding")).toBe("embed");
+    expect(selectValue("defaults-select-fallback")).toBe("");
   });
 
   it("changing a select calls setDefaultProviderFor with the capability", async () => {
@@ -652,7 +652,7 @@ describe("Providers.vue — defaults panel", () => {
     adminApi.setDefaultProviderFor.mockResolvedValue({});
     await mountView();
 
-    setField("defaults-select-fallback", "chatty", "change");
+    await choose("defaults-select-fallback", "chatty");
     await flushPromises();
 
     expect(adminApi.setDefaultProviderFor).toHaveBeenCalledTimes(1);
@@ -664,7 +664,7 @@ describe("Providers.vue — defaults panel", () => {
     adminApi.setDefaultProviderFor.mockResolvedValue({});
     await mountView();
 
-    setField("defaults-select-chat", "", "change");
+    await choose("defaults-select-chat", "");
     await flushPromises();
 
     expect(adminApi.setDefaultProviderFor).toHaveBeenCalledWith("chatty", "chat", true);
@@ -674,10 +674,10 @@ describe("Providers.vue — defaults panel", () => {
     adminApi.listLlmProviders.mockResolvedValue({ providers: THREE, defaults: {} });
     await mountView();
 
-    const values = [...q("defaults-select-vision").options].map((o) => o.value);
+    const values = selectOptions("defaults-select-vision").map((o) => o.value);
     expect(values).toEqual(["", "seer"]);
     // chat needs a model, not vision — all three qualify.
-    const chatValues = [...q("defaults-select-chat").options].map((o) => o.value);
+    const chatValues = selectOptions("defaults-select-chat").map((o) => o.value);
     expect(chatValues).toEqual(["", "chatty", "seer", "embed"]);
   });
 
@@ -694,7 +694,7 @@ describe("Providers.vue — defaults panel", () => {
     adminApi.listLlmProviders.mockResolvedValue({ providers: THREE, defaults: { chat: "chatty" } });
     await mountView();
 
-    setField("defaults-select-chat", "chatty", "change");
+    await choose("defaults-select-chat", "chatty");
     await flushPromises();
 
     expect(adminApi.setDefaultProviderFor).not.toHaveBeenCalled();
@@ -751,14 +751,14 @@ describe("Providers.vue — test connection", () => {
 
     await click("model-add-btn");
     setField("model-id-1", "text-embedding-3-large");
-    setField("model-mode-1", "embedding", "change");
+    await choose("model-mode-1", "embedding");
     await flushPromises();
 
     const select = q("test-mode-select");
     expect(select).not.toBeNull();
-    expect([...select.options].map((o) => o.value)).toEqual(["chat", "embedding"]);
+    expect(selectOptions("test-mode-select").map((o) => o.value)).toEqual(["chat", "embedding"]);
 
-    setField("test-mode-select", "embedding", "change");
+    await choose("test-mode-select", "embedding");
     await flushPromises();
     await click("provider-test-btn");
 

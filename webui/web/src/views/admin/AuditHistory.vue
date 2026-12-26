@@ -1,11 +1,10 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref } from "vue";
 import { get, download } from "../../api/client.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import FormField from "../../components/ui/FormField.vue";
-import Spinner from "../../components/ui/Spinner.vue";
 import DecisionBadge from "../../components/audit/DecisionBadge.vue";
 import EventDetail from "../../components/audit/EventDetail.vue";
 import { fmtTimeHistory, actor, normalizeEvent } from "../../components/audit/audit-format.js";
@@ -124,20 +123,6 @@ function closeInspector() {
   selectedEvent.value = null;
 }
 
-// Delegate row-click from DataTable tbody: find the nearest [data-testid='audit-history-row']
-// ancestor of the click target, then match it to events by index.
-function onTableClick(e) {
-  const row = e.target.closest("[data-testid='audit-history-row']");
-  if (!row) return;
-  // Find the row's index within its tbody
-  const tbody = row.parentElement;
-  if (!tbody) return;
-  const idx = Array.from(tbody.children).indexOf(row);
-  if (idx >= 0 && idx < events.value.length) {
-    selectRow(events.value[idx]);
-  }
-}
-
 function downloadBlob(content, filename, mime) {
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
   const a   = Object.assign(document.createElement("a"), { href: url, download: filename });
@@ -174,105 +159,116 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
+  <PageShell title="Audit History" icon="i-lucide-scroll-text">
     <!-- ── Header ─────────────────────────────────────────────────────── -->
-    <div class="view-header">
-      <Icon name="audit" class="view-icon" />
-      <h1>Audit History</h1>
-    </div>
-
     <!-- ── Not-an-admin empty-state ──────────────────────────────────── -->
-    <EmptyState
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="admin"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
       <!-- ── Toolbar (filter bar) ───────────────────────────────────── -->
-      <div class="toolbar">
-        <div class="filter-grid">
+      <div class="flex flex-col gap-3">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <FormField label="Start">
-            <input
+            <UInput
               data-testid="filter-start"
               type="datetime-local"
               v-model="filterStart"
-              class="form-input"
+              class="w-full"
             />
           </FormField>
           <FormField label="End">
-            <input
-              data-testid="filter-end"
-              type="datetime-local"
-              v-model="filterEnd"
-              class="form-input"
-            />
+            <UInput data-testid="filter-end" type="datetime-local" v-model="filterEnd" class="w-full" />
           </FormField>
           <FormField label="Actor">
-            <input
+            <UInput
               data-testid="filter-actor"
               type="text"
               v-model="filterActor"
               placeholder="user@example.com"
-              class="form-input"
+              class="w-full"
             />
           </FormField>
           <FormField label="Event type">
-            <input
+            <UInput
               data-testid="filter-event-type"
               type="text"
               v-model="filterEventType"
               placeholder="aikonos.broker.…"
-              class="form-input"
+              class="w-full"
             />
           </FormField>
           <FormField label="Decision">
-            <select data-testid="filter-decision" v-model="filterDecision" class="form-input narrow">
-              <option value="">All</option>
-              <option value="1">ALLOW</option>
-              <option value="2">DENY</option>
-              <option value="3">APPROVAL</option>
-              <option value="4">STEP-UP</option>
-            </select>
+            <SelectField
+              data-testid="filter-decision"
+              v-model="filterDecision"
+              :items="[
+                { label: 'All', value: '' },
+                { label: 'ALLOW', value: '1' },
+                { label: 'DENY', value: '2' },
+                { label: 'APPROVAL', value: '3' },
+                { label: 'STEP-UP', value: '4' },
+              ]"
+              class="w-full"
+            />
           </FormField>
         </div>
-
-        <div class="toolbar-actions">
-          <button
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            icon="i-lucide-search"
             data-testid="search-btn"
-            class="btn-primary"
             :disabled="loading"
             @click="search"
           >
-            <Icon name="audit" :size="14" /> Search
-          </button>
-          <button
+            Search
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            :loading="verifyLoading"
             data-testid="verify-btn"
-            class="btn-ghost"
             :disabled="verifyLoading"
             @click="verify"
           >
-            <Spinner v-if="verifyLoading" size="sm" />
             Verify integrity
-          </button>
-          <button class="btn-ghost" @click="exportJson" title="Export loaded events as JSON">
-            <Icon name="download" :size="14" /> JSON
-          </button>
-          <button class="btn-ghost" @click="exportCsv" title="Export loaded events as CSV">
-            <Icon name="download" :size="14" /> CSV
-          </button>
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-download"
+            @click="exportJson"
+            title="Export loaded events as JSON"
+          >
+            JSON
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-download"
+            @click="exportCsv"
+            title="Export loaded events as CSV"
+          >
+            CSV
+          </UButton>
         </div>
       </div>
-
       <!-- ── Verify result card ─────────────────────────────────────── -->
       <div
         v-if="verifyResult"
         data-testid="verify-result"
-        :class="['verify-card', verifyResult.ok ? 'ok' : 'fail']"
+        :class="[
+          'flex flex-col gap-2 rounded-lg border p-3 text-sm',
+          verifyResult.ok ? 'ok border-success/40 bg-success/10' : 'fail border-error/40 bg-error/10',
+        ]"
       >
-        <div class="verify-status">
-          <Icon :name="verifyResult.ok ? 'check' : 'close'" :size="15" />
+        <div class="flex flex-wrap items-center gap-1.5">
+          <UIcon
+            :name="verifyResult.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
+            :class="['size-4', verifyResult.ok ? 'text-success' : 'text-error']"
+          />
           <template v-if="verifyResult.ok">
             Chain intact · {{ verifyResult.total }} events
             <span v-if="verifyResult.signed"> · signatures verified</span>
@@ -289,321 +285,126 @@ const TABLE_COLS = [
           </template>
         </div>
         <template v-if="!verifyResult.ok">
-          <div v-if="verifyResult.breaks?.length" class="id-list">
-            <span class="id-list-label">Breaks:</span>
-            <button
+          <div v-if="verifyResult.breaks?.length" class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs text-muted">Breaks:</span>
+            <UButton
               v-for="b in verifyResult.breaks"
               :key="b.eventId"
-              class="event-id-chip"
-              :class="{ copied: copiedId === b.eventId }"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              class="event-id-chip font-mono"
+              title="Copy"
+              :icon="copiedId === b.eventId ? 'i-lucide-check' : 'i-lucide-copy'"
+              :label="b.eventId"
               @click="copyId(b.eventId)"
-            >{{ b.eventId }}</button>
+            />
           </div>
-          <div v-if="verifyResult.signatureFailures?.length" class="id-list">
-            <span class="id-list-label">Sig failures:</span>
-            <button
+          <div v-if="verifyResult.signatureFailures?.length" class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs text-muted">Sig failures:</span>
+            <UButton
               v-for="f in verifyResult.signatureFailures"
               :key="f.eventId"
-              class="event-id-chip"
-              :class="{ copied: copiedId === f.eventId }"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              class="event-id-chip font-mono"
+              title="Copy"
+              :icon="copiedId === f.eventId ? 'i-lucide-check' : 'i-lucide-copy'"
+              :label="f.eventId"
               @click="copyId(f.eventId)"
-            >{{ f.eventId }}</button>
+            />
           </div>
         </template>
       </div>
-
       <!-- ── Table + side inspector ──────────────────────────────────── -->
-      <div class="content-area">
-        <div class="table-wrap" @click.capture="onTableClick">
+      <div class="flex flex-col gap-4 xl:flex-row">
+        <div class="flex min-w-0 flex-1 flex-col items-center gap-3">
           <DataTable
             :columns="TABLE_COLS"
             :rows="events"
             :loading="loading"
-            empty-text=""
+            empty-text="No events loaded. Set filters and search."
             :row-attrs="{ 'data-testid': 'audit-history-row' }"
+            :on-row-select="selectRow"
           >
-            <template #row="{ row: ev }">
-              <td class="muted mono nowrap" data-testid="audit-history-time">{{ fmtTimeHistory(ev) }}</td>
-              <td class="accent mono">{{ ev.event_type }}</td>
-              <td class="mono overflow" :title="actor(ev)">{{ actor(ev) }}</td>
-              <td class="muted overflow" :title="ev.resource_ref">{{ ev.resource_ref }}</td>
-              <td><DecisionBadge :decision="ev.decision" /></td>
+            <template #time="{ row: ev }">
+              <div
+                class="text-muted font-mono text-xs wrap-break-word whitespace-nowrap"
+                data-testid="audit-history-time"
+              >
+                {{ fmtTimeHistory(ev) }}
+              </div>
             </template>
+            <template #event="{ row: ev }">
+              <div class="text-primary font-mono text-xs wrap-break-word">{{ ev.event_type }}</div>
+            </template>
+            <template #actor="{ row: ev }">
+              <div class="font-mono text-xs wrap-break-word max-w-64 truncate" :title="actor(ev)">
+                {{ actor(ev) }}
+              </div>
+            </template>
+            <template #resource="{ row: ev }">
+              <div class="text-muted max-w-64 truncate" :title="ev.resource_ref">
+                {{ ev.resource_ref }}
+              </div>
+            </template>
+            <template #decision="{ row: ev }"><DecisionBadge :decision="ev.decision" /></template>
           </DataTable>
-
           <!-- Load more -->
-          <button
+          <UButton
+            color="neutral"
+            variant="ghost"
+            :loading="loading"
             v-if="nextCursor && !loading"
             data-testid="load-more-btn"
-            class="btn-ghost load-more"
             @click="loadMore"
           >
-            <Spinner v-if="loading" size="sm" />
             Load more
-          </button>
+          </UButton>
         </div>
-
         <!-- Side inspector -->
-        <div v-if="selectedEvent" class="side-inspector">
-          <div class="inspector-header">
-            <span class="inspector-title">Event</span>
-            <button class="close-btn" @click="closeInspector" title="Close">
-              <Icon name="close" :size="14" />
-            </button>
+        <div
+          v-if="selectedEvent"
+          class="w-full shrink-0 self-start p-4 xl:w-96 rounded-lg border border-default bg-(--bg-elevated)"
+        >
+          <div class="mb-2 flex items-center justify-between">
+            <span class="text-sm font-semibold">Event</span>
+            <UButton
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-x"
+              @click="closeInspector"
+              title="Close"
+            ></UButton>
           </div>
           <EventDetail :ev="selectedEvent" />
-          <div v-if="selectedEvent.event_type === DECISION_EVENT" class="evidence" data-testid="evidence-panel">
-            <button
+          <div
+            v-if="selectedEvent.event_type === DECISION_EVENT"
+            class="mt-4 flex flex-col items-start gap-2"
+            data-testid="evidence-panel"
+          >
+            <UButton
+              color="neutral"
+              variant="ghost"
+              :loading="evidenceLoading"
+              icon="i-lucide-download"
               data-testid="evidence-btn"
-              class="btn-ghost"
               :disabled="evidenceLoading"
               @click="downloadEvidence(selectedEvent)"
             >
-              <Spinner v-if="evidenceLoading" size="sm" />
-              <Icon v-else name="download" :size="14" />
               Download evidence
-            </button>
-            <p class="evidence-hint">
+            </UButton>
+            <p class="text-xs text-muted">
               The decision with the archived policy that made it.
               <code>scripts/replay-decision.sh</code> re-runs it offline and names the rule that decided.
             </p>
-            <p v-if="evidenceError" class="evidence-error" data-testid="evidence-error">{{ evidenceError }}</p>
+            <p v-if="evidenceError" class="text-xs text-error" data-testid="evidence-error">
+              {{ evidenceError }}
+            </p>
           </div>
         </div>
       </div>
-
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view {
-  padding: var(--space-6) var(--space-8);
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-/* ── Header ── */
-.view-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-  flex: 0 0 auto;
-}
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-/* ── Toolbar ── */
-.toolbar {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-4);
-  padding: var(--space-2) 0 var(--space-3);
-  margin-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border);
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-}
-
-.filter-grid {
-  display: flex;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  flex: 1 1 auto;
-}
-
-.form-input {
-  background: var(--bg-elevated);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 5px var(--space-2);
-  font-size: 13px;
-  min-width: 160px;
-}
-.form-input.narrow { min-width: 100px; }
-
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-shrink: 0;
-  flex-wrap: wrap;
-}
-
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  background: var(--accent);
-  color: var(--text-on-accent);
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 6px var(--space-3);
-  font-size: 13px;
-  cursor: pointer;
-}
-.btn-primary:disabled { opacity: 0.5; cursor: default; }
-
-.btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 6px var(--space-3);
-  font-size: 13px;
-  cursor: pointer;
-}
-.btn-ghost:disabled { opacity: 0.5; cursor: default; }
-.btn-ghost:hover:not(:disabled) { border-color: var(--accent-text); color: var(--accent-text); }
-
-/* ── Verify card ── */
-.verify-card {
-  border-radius: var(--radius-sm);
-  padding: var(--space-3) var(--space-4);
-  font-size: 13px;
-  margin-bottom: var(--space-3);
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.verify-card.ok {
-  background: var(--fill-ok);
-  border: 1px solid var(--ok);
-  color: var(--ok);
-}
-.verify-card.fail {
-  background: var(--fill-danger);
-  border: 1px solid var(--danger);
-  color: var(--danger);
-}
-
-.verify-status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-}
-
-.id-list {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex-wrap: wrap;
-  font-size: 12px;
-}
-.id-list-label {
-  color: inherit;
-  opacity: 0.75;
-  white-space: nowrap;
-}
-.event-id-chip {
-  font-family: var(--font-mono);
-  background: var(--bg-elevated);
-  border: none;
-  border-radius: 3px;
-  padding: 1px var(--space-2);
-  cursor: pointer;
-  font-size: 11px;
-  color: inherit;
-  transition: opacity 0.15s;
-}
-.event-id-chip:hover { opacity: 0.75; }
-.event-id-chip.copied { opacity: 0.55; }
-
-/* ── Content area (table + inspector) ── */
-.content-area {
-  display: flex;
-  gap: var(--space-4);
-  flex: 1 1 auto;
-  overflow: hidden;
-}
-
-.table-wrap {
-  flex: 1 1 auto;
-  overflow: auto;
-  min-width: 0;
-}
-
-.load-more {
-  margin-top: var(--space-3);
-  width: 100%;
-  justify-content: center;
-}
-
-/* ── Side inspector ── */
-.side-inspector {
-  width: 420px;
-  flex-shrink: 0;
-  border-left: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  background: var(--bg-elevated);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-}
-
-.inspector-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
-.inspector-title {
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: .05em;
-  color: var(--text-muted);
-}
-.close-btn {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-}
-.close-btn:hover { color: var(--text); }
-
-.evidence {
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.evidence .btn-ghost { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--space-2); }
-.evidence-hint { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.5; }
-.evidence-hint code { font-size: 11px; }
-.evidence-error { margin: 0; font-size: 12px; color: var(--danger); }
-
-/* ── DataTable row styling (scoped, applies via :deep) ── */
-:deep(.dt-table td) {
-  font-size: 13px;
-  min-height: 34px;
-}
-:deep(.dt-table tbody tr) {
-  cursor: pointer;
-}
-:deep(.dt-table tbody tr.selected td) {
-  background: var(--bg-active);
-}
-
-/* ── Shared cell helpers ── */
-.mono    { font-family: var(--font-mono); }
-.muted   { color: var(--text-muted); }
-.accent  { color: var(--accent-text); }
-.overflow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
-.nowrap  { white-space: nowrap; }
-</style>

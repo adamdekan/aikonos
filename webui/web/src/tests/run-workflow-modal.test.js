@@ -4,6 +4,7 @@
 // are all user-visible contracts. Mocking api/workflows.js avoids any server.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 
 vi.mock("../api/workflows.js", () => ({
@@ -21,6 +22,9 @@ vi.mock("../api/sessions.js", () => ({
 import RunWorkflowModal from "../components/RunWorkflowModal.vue";
 import * as wfApi from "../api/workflows.js";
 import * as sessionsApi from "../api/sessions.js";
+import { inlineTeleports, selectOptions } from "./ui.js";
+
+inlineTeleports();
 
 // A workflow with two declared inputs.
 const WF_WITH_INPUTS = {
@@ -59,8 +63,8 @@ const WF_WITH_PREVIEW = {
   },
 };
 
-function makeModal(props = {}) {
-  return mount(RunWorkflowModal, {
+async function makeModal(props = {}) {
+  const w = mount(RunWorkflowModal, {
     props: {
       workflow: WF_WITH_INPUTS,
       visible:  true,
@@ -68,6 +72,8 @@ function makeModal(props = {}) {
     },
     global: { plugins: [createPinia()] },
   });
+  await nextTick();
+  return w;
 }
 
 describe("RunWorkflowModal.vue", () => {
@@ -76,13 +82,13 @@ describe("RunWorkflowModal.vue", () => {
     vi.clearAllMocks();
   });
 
-  it("does not render when visible=false", () => {
-    const w = makeModal({ visible: false });
-    expect(w.find(".run-modal").exists()).toBe(false);
+  it("does not render when visible=false", async () => {
+    const w = await makeModal({ visible: false });
+    expect(w.find("[role='dialog']").exists()).toBe(false);
   });
 
-  it("renders a field for each declared input with its default value", () => {
-    const w = makeModal();
+  it("renders a field for each declared input with its default value", async () => {
+    const w = await makeModal();
     const sinceInput = w.find("[data-testid='input-since']");
     const queryInput = w.find("[data-testid='input-query']");
     expect(sinceInput.exists()).toBe(true);
@@ -91,15 +97,15 @@ describe("RunWorkflowModal.vue", () => {
     expect(queryInput.element.value).toBe("default");
   });
 
-  it("shows 'No inputs required' when definition has no inputs", () => {
-    const w = makeModal({ workflow: WF_NO_INPUTS });
+  it("shows 'No inputs required' when definition has no inputs", async () => {
+    const w = await makeModal({ workflow: WF_NO_INPUTS });
     expect(w.text()).toContain("No inputs required");
     expect(w.find("[data-testid='run-inputs']").exists()).toBe(true);
   });
 
   it("streams the run with the current input values on submit", async () => {
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
-    const w = makeModal();
+    const w = await makeModal();
 
     // Change the 'query' field value.
     const queryInput = w.find("[data-testid='input-query']");
@@ -123,7 +129,7 @@ describe("RunWorkflowModal.vue", () => {
       ok: true,
       result: { halted: false, steps: [{ stepIndex: 0, allowed: true, skill: "web.fetch" }] },
     });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -137,7 +143,7 @@ describe("RunWorkflowModal.vue", () => {
       ok: true,
       result: { halted: true, haltedAtStep: 1, haltReason: "runner lacks web.fetch", steps: [] },
     });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -148,7 +154,7 @@ describe("RunWorkflowModal.vue", () => {
   it("shows an inline error when both the stream and the blocking fallback reject", async () => {
     wfApi.runWorkflowStream.mockRejectedValue(new Error("stream failed"));
     wfApi.runWorkflow.mockRejectedValue(new Error("bridge failed"));
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -161,7 +167,7 @@ describe("RunWorkflowModal.vue", () => {
   it("falls back to the blocking run when the stream errors, then renders the result", async () => {
     wfApi.runWorkflowStream.mockRejectedValue(new Error("proxy stripped SSE"));
     wfApi.runWorkflow.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -183,7 +189,7 @@ describe("RunWorkflowModal.vue", () => {
       handlers.onStep({ index: 1, skill: "doc.write", ok: false, denyReason: "not permitted" });
       return new Promise((res) => { resolveRun = res; });
     });
-    const w = makeModal({ workflow: WF_WITH_PREVIEW });
+    const w = await makeModal({ workflow: WF_WITH_PREVIEW });
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -207,7 +213,7 @@ describe("RunWorkflowModal.vue", () => {
     // diverge, the usage is written against an id no session record uses and the
     // chat view's usage strip silently reads zero.
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -219,7 +225,7 @@ describe("RunWorkflowModal.vue", () => {
 
   it("shows rating section after run completes", async () => {
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -229,7 +235,7 @@ describe("RunWorkflowModal.vue", () => {
   it("calls rateWorkflow with RATING_SUCCESS and note on submit", async () => {
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
     wfApi.rateWorkflow.mockResolvedValue({ ok: true });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -254,7 +260,7 @@ describe("RunWorkflowModal.vue", () => {
   it("calls rateWorkflow with RATING_BAD on bad rating submit", async () => {
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
     wfApi.rateWorkflow.mockResolvedValue({ ok: true });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -274,7 +280,7 @@ describe("RunWorkflowModal.vue", () => {
   it("shows rating-done after successful rating submit", async () => {
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
     wfApi.rateWorkflow.mockResolvedValue({ ok: true });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -289,7 +295,7 @@ describe("RunWorkflowModal.vue", () => {
 
   it("submit-rating button is disabled when no rating is selected", async () => {
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -299,20 +305,20 @@ describe("RunWorkflowModal.vue", () => {
 
   // ── Preview tests ────────────────────────────────────────────────────────────
 
-  it("preview renders each step's skill before the run", () => {
+  it("preview renders each step's skill before the run", async () => {
     // WHY: the spec criterion is "preview shows steps/requires" — the user must
     // see what the workflow will do before committing to Run.
-    const w = makeModal({ workflow: WF_WITH_PREVIEW });
+    const w = await makeModal({ workflow: WF_WITH_PREVIEW });
     const previewSteps = w.find("[data-testid='preview-steps']");
     expect(previewSteps.exists()).toBe(true);
     expect(previewSteps.text()).toContain("web.fetch");
     expect(previewSteps.text()).toContain("doc.write");
   });
 
-  it("preview renders requires list before the run", () => {
+  it("preview renders requires list before the run", async () => {
     // WHY: required skills inform the user whether they hold the necessary
     // capabilities before wasting a run attempt.
-    const w = makeModal({ workflow: WF_WITH_PREVIEW });
+    const w = await makeModal({ workflow: WF_WITH_PREVIEW });
     const previewReqs = w.find("[data-testid='preview-requires']");
     expect(previewReqs.exists()).toBe(true);
     expect(previewReqs.text()).toContain("skill:web.fetch");
@@ -323,7 +329,7 @@ describe("RunWorkflowModal.vue", () => {
     // WHY: once run, the result view replaces the pre-run panel entirely —
     // preview and result sections must not coexist.
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
-    const w = makeModal({ workflow: WF_WITH_PREVIEW });
+    const w = await makeModal({ workflow: WF_WITH_PREVIEW });
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -373,7 +379,7 @@ describe("RunWorkflowModal.vue", () => {
         ],
       },
     });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -440,7 +446,7 @@ describe("RunWorkflowModal.vue", () => {
         ],
       },
     });
-    const w = makeModal();
+    const w = await makeModal();
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -456,10 +462,10 @@ describe("RunWorkflowModal.vue", () => {
     expect(tools[1].result).not.toBe("reason content field");
   });
 
-  it("preview section exists even when definition has no steps or requires", () => {
+  it("preview section exists even when definition has no steps or requires", async () => {
     // WHY: the section must always render so tests can find [data-testid='run-preview']
     // regardless of workflow contents.
-    const w = makeModal({ workflow: WF_NO_INPUTS });
+    const w = await makeModal({ workflow: WF_NO_INPUTS });
     expect(w.find("[data-testid='run-preview']").exists()).toBe(true);
     expect(w.find("[data-testid='preview-steps']").exists()).toBe(false);
     expect(w.find("[data-testid='preview-requires']").exists()).toBe(false);
@@ -488,20 +494,19 @@ describe("RunWorkflowModal.vue — schema-aware inputs", () => {
     },
   };
 
-  it("maps schema type/enum to the right widget", () => {
-    const w = makeModal({ workflow: WF_SCHEMA });
-    expect(w.find("[data-testid='input-flag']").element.type).toBe("checkbox");
+  it("maps schema type/enum to the right widget", async () => {
+    const w = await makeModal({ workflow: WF_SCHEMA });
+    expect(w.find("[data-testid='input-flag']").attributes("role")).toBe("checkbox");
     expect(w.find("[data-testid='input-count']").element.type).toBe("number");
-    expect(w.find("[data-testid='input-mode']").element.tagName).toBe("SELECT");
     expect(w.find("[data-testid='input-plain']").element.type).toBe("text");
     // enum options rendered
-    const opts = w.find("[data-testid='input-mode']").findAll("option");
-    expect(opts.map((o) => o.element.value)).toEqual(["a", "b", "c"]);
+    const opts = selectOptions(w.find("[data-testid='input-mode']"));
+    expect(opts.map((o) => o.value)).toEqual(["a", "b", "c"]);
   });
 
   it("sends a numeric value for a number input", async () => {
     wfApi.runWorkflowStream.mockResolvedValue({ ok: true, result: { halted: false, steps: [] } });
-    const w = makeModal({ workflow: WF_SCHEMA });
+    const w = await makeModal({ workflow: WF_SCHEMA });
     await w.find("[data-testid='input-count']").setValue("7");
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
@@ -520,7 +525,7 @@ describe("RunWorkflowModal.vue — schema-aware inputs", () => {
       version:   1,
       definition: { steps: [], inputs: [{ name: "q" }] }, // no default → required
     };
-    const w = makeModal({ workflow: WF_REQ });
+    const w = await makeModal({ workflow: WF_REQ });
     // Required marker present.
     expect(w.find("[data-testid='input-q']").exists()).toBe(true);
     expect(w.find(".req-marker").exists()).toBe(true);

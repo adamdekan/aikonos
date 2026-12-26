@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createRouter, createWebHashHistory } from "vue-router";
 import { createPinia, setActivePinia } from "pinia";
-import { routes, authGuard } from "../router.js";
+import { routes, authGuard, reloadOnMissingView } from "../router.js";
 import PolicyTabs from "../views/admin/PolicyTabs.vue";
 import Settings from "../views/admin/Settings.vue";
 
@@ -212,4 +212,23 @@ describe("router auth guard", () => {
       adminProbe.admin = true;
     }
   }, 30_000);
+});
+
+describe("a view file that is gone after a deployment", () => {
+  const err = new TypeError("Failed to fetch dynamically imported module: https://x/assets/Files-old.js");
+  const to = { fullPath: "/files?dir=a" };
+  const from = { matched: [{}] };
+
+  it("reloads the page at the target route", () => {
+    const assign = vi.fn();
+    reloadOnMissingView(err, to, from, assign);
+    expect(assign).toHaveBeenCalledWith("/files?dir=a");
+  });
+
+  it("does not reload on the first navigation, nor for other errors", () => {
+    const assign = vi.fn();
+    reloadOnMissingView(err, to, { matched: [] }, assign);
+    reloadOnMissingView(new Error("boom"), to, from, assign);
+    expect(assign).not.toHaveBeenCalled();
+  });
 });

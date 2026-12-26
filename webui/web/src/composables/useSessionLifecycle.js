@@ -9,11 +9,11 @@ import { useToast } from "../components/ui/useToast.js";
 // (component instance is reused across chat navigations, so this can't rely
 // on remount).
 //
-// route/chatStore/sessionsStore: the usual store/router instances.
+// route/router/chatStore/sessionsStore: the usual store/router instances.
 // agentId: computed<string> — the ?agent= query, read for record fields.
 // agentName: fn() => string — resolves the display name for agentId (via agentsStore).
 // messages: computed<Array> — the active buffer's live message list.
-export function useSessionLifecycle({ route, chatStore, sessionsStore, agentId, agentName, messages }) {
+export function useSessionLifecycle({ route, router, chatStore, sessionsStore, agentId, agentName, messages }) {
   function titleFrom(text) {
     const words = text.trim().split(/\s+/);
     const sixWords = words.slice(0, 6).join(" ");
@@ -49,6 +49,12 @@ export function useSessionLifecycle({ route, chatStore, sessionsStore, agentId, 
     if (ok) {
       // Move the draft buffer to buffers[id] (preserves threadId + messages identity).
       chatStore.promoteDraft(id);
+      // Name the session in the URL, so a reload reopens it. Marked as resumed
+      // first: the watcher below must not reload the live buffer.
+      if (router && !route.query.session) {
+        resumedSessionId = id;
+        router.replace({ query: { ...route.query, session: id } });
+      }
     } else {
       useToast().push("error", "couldn't save this conversation — will retry on your next message");
     }

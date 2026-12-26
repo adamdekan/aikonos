@@ -1,6 +1,9 @@
 <script setup>
+import DataTable from "../../components/ui/DataTable.vue";
+import FormField from "../../components/ui/FormField.vue";
 // Directory sync (AG-16): provisioning.mode, the SCIM tenant URL and the
 // tenant's SCIM bearer tokens. A new token is shown once, then only its prefix.
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, computed, onMounted } from "vue";
 import { getScim, createScimToken, revokeScimToken, setProvisioningMode } from "../../api/admin.js";
 import { useToast } from "../../components/ui/useToast.js";
@@ -95,114 +98,128 @@ function copy(text) {
 function fmt(iso) {
   return iso ? new Date(iso).toLocaleString() : "never";
 }
+
+const MODE_ITEMS = [
+  { label: "Email rules at first sign-in (jit)", value: "jit" },
+  { label: "Identity provider via SCIM (scim)", value: "scim" },
+];
+const TOKEN_COLS = [
+  { key: "prefix", label: "Token" },
+  { key: "createdAt", label: "Created" },
+  { key: "lastUsedAt", label: "Last used" },
+  { key: "expiresAt", label: "Expires" },
+  { key: "_actions", label: "" },
+];
 </script>
 
 <template>
-  <section v-if="!forbidden" class="scim" data-testid="scim-section">
-    <h2>Directory sync (SCIM)</h2>
-    <p class="muted">
-      With SCIM the identity provider (Entra ID) creates users, deactivates leavers (a block) and
-      sets group membership. Email rules below stop granting groups.
+  <section
+    v-if="!forbidden"
+    class="flex flex-col gap-3 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+    data-testid="scim-section"
+  >
+    <h3 class="text-sm font-semibold text-highlighted">Directory sync (SCIM)</h3>
+    <p class="max-w-prose text-sm text-muted">
+      With SCIM the identity provider (Entra ID) creates users, deactivates leavers (a block) and sets group
+      membership. Email rules below stop granting groups.
     </p>
-
-    <div v-if="error" data-testid="scim-error" class="banner-err">{{ error }}</div>
-
-    <div class="row">
-      <label for="scim-mode">Provisioning mode</label>
-      <select
-        id="scim-mode"
+    <UAlert
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      v-if="error"
+      data-testid="scim-error"
+    >
+      <template #description>{{ error }}</template>
+    </UAlert>
+    <FormField label="Provisioning mode">
+      <SelectField
         data-testid="scim-mode-select"
-        :value="mode"
+        :model-value="mode"
         :disabled="busy"
-        @change="changeMode($event.target.value)"
-      >
-        <option value="jit">Email rules at first sign-in (jit)</option>
-        <option value="scim">Identity provider via SCIM (scim)</option>
-      </select>
-    </div>
-
-    <div class="row">
-      <label for="scim-url">SCIM tenant URL</label>
-      <input id="scim-url" data-testid="scim-base-url" class="mono url" :value="scimUrl" readonly />
-      <button class="btn-ghost" data-testid="scim-copy-url" @click="copy(scimUrl)">Copy</button>
-    </div>
-
-    <div v-if="rawToken" class="banner-ok reveal" data-testid="scim-raw-token-panel">
-      <div>Copy this token into the identity provider now. It is not shown again.</div>
-      <code data-testid="scim-raw-token" class="mono">{{ rawToken }}</code>
-      <div class="actions">
-        <button class="btn-ghost" data-testid="scim-copy-token" @click="copy(rawToken)">Copy</button>
-        <button class="btn-ghost" data-testid="scim-raw-dismiss" @click="rawToken = ''">Done</button>
+        :items="MODE_ITEMS"
+        class="w-full sm:w-96"
+        @update:model-value="changeMode($event)"
+      />
+    </FormField>
+    <FormField label="SCIM tenant URL">
+      <div class="flex gap-2 sm:max-w-xl">
+        <UInput data-testid="scim-base-url" class="w-full" :model-value="scimUrl" readonly />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-copy"
+          data-testid="scim-copy-url"
+          label="Copy"
+          @click="copy(scimUrl)"
+        />
       </div>
+    </FormField>
+    <UAlert
+      color="success"
+      variant="subtle"
+      icon="i-lucide-circle-check"
+      v-if="rawToken"
+      data-testid="scim-raw-token-panel"
+    >
+      <template #description>
+        <div>Copy this token into the identity provider now. It is not shown again.</div>
+        <code data-testid="scim-raw-token" class="font-mono text-xs break-all">{{ rawToken }}</code>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <UButton color="neutral" variant="ghost" data-testid="scim-copy-token" @click="copy(rawToken)">
+            Copy
+          </UButton>
+          <UButton color="neutral" variant="ghost" data-testid="scim-raw-dismiss" @click="rawToken = ''">
+            Done
+          </UButton>
+        </div>
+      </template>
+    </UAlert>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span class="text-sm font-medium">Secret tokens</span>
+      <UButton data-testid="scim-create-token" :disabled="busy" @click="mint()">Create token</UButton>
     </div>
-
-    <div class="row">
-      <span class="label">Secret tokens</span>
-      <button class="btn-primary" data-testid="scim-create-token" :disabled="busy" @click="mint()">Create token</button>
-    </div>
-    <p v-if="!tokens.length" class="muted" data-testid="scim-no-tokens">No active SCIM tokens.</p>
-    <table v-else class="tokens">
-      <thead><tr><th>Token</th><th>Created</th><th>Last used</th><th>Expires</th><th></th></tr></thead>
-      <tbody>
-        <tr v-for="t in tokens" :key="t.id" data-testid="scim-token-row">
-          <td class="mono">{{ t.prefix }}…</td>
-          <td class="muted">{{ fmt(t.createdAt) }} · {{ t.createdBy }}</td>
-          <td class="muted">{{ fmt(t.lastUsedAt) }}</td>
-          <td class="muted" data-testid="scim-token-expires">{{ fmt(t.expiresAt) }}</td>
-          <td class="right">
-            <button class="btn-ghost" :data-testid="`scim-rotate-${t.id}`" :disabled="busy" @click="mint(t.id)">Rotate</button>
-            <button class="btn-danger-sm" :data-testid="`scim-revoke-${t.id}`" :disabled="busy" @click="revoke(t)">Revoke</button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <p v-if="!tokens.length" class="text-muted" data-testid="scim-no-tokens">No active SCIM tokens.</p>
+    <DataTable
+      v-else
+      :columns="TOKEN_COLS"
+      :rows="tokens"
+      :row-attrs="{ 'data-testid': 'scim-token-row' }"
+    >
+      <template #prefix="{ row }">
+        <span class="font-mono text-xs">{{ row.prefix }}…</span>
+      </template>
+      <template #createdAt="{ row }">
+        <span class="text-muted">{{ fmt(row.createdAt) }} · {{ row.createdBy }}</span>
+      </template>
+      <template #lastUsedAt="{ row }">
+        <span class="text-muted">{{ fmt(row.lastUsedAt) }}</span>
+      </template>
+      <template #expiresAt="{ row }">
+        <span class="text-muted" data-testid="scim-token-expires">{{ fmt(row.expiresAt) }}</span>
+      </template>
+      <template #_actions="{ row }">
+        <div class="flex justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :data-testid="`scim-rotate-${row.id}`"
+            :disabled="busy"
+            label="Rotate"
+            @click="mint(row.id)"
+          />
+          <UButton
+            color="error"
+            variant="soft"
+            size="sm"
+            :data-testid="`scim-revoke-${row.id}`"
+            :disabled="busy"
+            label="Revoke"
+            @click="revoke(row)"
+          />
+        </div>
+      </template>
+    </DataTable>
   </section>
 </template>
-
-<style scoped>
-.scim { margin-bottom: 28px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
-.scim h2 { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
-.muted { color: var(--text-muted); font-size: 13px; }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
-.row label, .row .label { min-width: 140px; font-size: 13px; }
-select, input {
-  background: var(--bg-elevated); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-.url { flex: 1; min-width: 0; max-width: 460px; }
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.reveal { display: flex; flex-direction: column; gap: 8px; }
-.reveal code { color: var(--text); font-size: 13px; }
-.actions { display: flex; gap: 6px; }
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin: 10px 0;
-}
-.banner-ok {
-  background: var(--fill-muted); border: 1px solid var(--ok);
-  border-radius: var(--radius-sm); padding: 10px 14px; font-size: 13px; margin: 10px 0;
-}
-.tokens { width: 100%; border-collapse: collapse; font-size: 13px; }
-.tokens th { text-align: left; color: var(--text-muted); font-weight: 500; padding: 6px 4px; }
-.tokens td { padding: 6px 4px; border-top: 1px solid var(--border); }
-.right { text-align: right; white-space: nowrap; }
-.btn-primary {
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-.btn-ghost {
-  background: transparent; color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 4px 10px; font-size: 12px; cursor: pointer;
-}
-.btn-danger-sm {
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; margin-left: 4px;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); }
-</style>

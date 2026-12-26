@@ -1,9 +1,9 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, onMounted } from "vue";
 import { listNetworkRules, addNetworkRule, deleteNetworkRule } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
 import DataTable from "../../components/ui/DataTable.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import FormField from "../../components/ui/FormField.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
@@ -81,8 +81,8 @@ async function remove(rule) {
   }
 }
 
-function actionClass(a) {
-  return { ALLOW: "a-allow", DENY: "a-deny", ASK: "a-ask" }[a] ?? "";
+function actionColor(a) {
+  return { ALLOW: "success", DENY: "error", ASK: "warning" }[a] ?? "neutral";
 }
 
 function scopeLabel(r) {
@@ -100,57 +100,61 @@ const TABLE_COLS = [
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="network" class="view-icon" />
-      <h1>Network Access</h1>
-    </div>
-
+  <PageShell title="Network Access" icon="i-lucide-globe">
     <!-- not-an-admin empty-state -->
-    <EmptyState
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="network"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
       <!-- Add rule form -->
-      <div class="form">
-        <select v-model="scopeKind" data-testid="rule-scope-kind">
-          <option value="TENANT">Tenant</option>
-          <option value="GROUP">Group</option>
-          <option value="USER">User</option>
-        </select>
-        <input
+      <div class="flex flex-wrap items-center gap-2">
+        <SelectField
+          v-model="scopeKind"
+          data-testid="rule-scope-kind"
+          :items="[
+            { label: 'Tenant', value: 'TENANT' },
+            { label: 'Group', value: 'GROUP' },
+            { label: 'User', value: 'USER' },
+          ]"
+          class="w-full sm:w-56"
+        />
+        <UInput
           v-if="scopeKind !== 'TENANT'"
           v-model="scopeValue"
           :placeholder="scopeKind === 'GROUP' ? 'group name' : 'user email'"
-          class="sv"
+          class="w-full sm:w-48"
         />
-        <select v-model="action" data-testid="rule-action">
-          <option value="ALLOW">ALLOW</option>
-          <option value="DENY">DENY</option>
-          <option value="ASK">ASK</option>
-        </select>
-        <input
+        <SelectField
+          v-model="action"
+          data-testid="rule-action"
+          :items="[
+            { label: 'ALLOW', value: 'ALLOW' },
+            { label: 'DENY', value: 'DENY' },
+            { label: 'ASK', value: 'ASK' },
+          ]"
+          class="w-full sm:w-56"
+        />
+        <UInput
           v-model="hostPattern"
           placeholder="host or *.suffix or *"
-          class="host"
+          class="w-full sm:w-64"
           data-testid="rule-host"
         />
-        <input
-          v-model="note"
-          placeholder="note (optional)"
-          class="note-input"
-        />
-        <button class="btn-primary" data-testid="add-rule-btn" @click="submit">
-          <Icon name="plus" /> Add rule
-        </button>
+        <UInput v-model="note" placeholder="note (optional)" class="w-full sm:w-48" />
+        <UButton icon="i-lucide-plus" data-testid="add-rule-btn" @click="submit">Add rule</UButton>
       </div>
-
       <DataTable
         :columns="TABLE_COLS"
         :rows="rules"
@@ -158,77 +162,33 @@ const TABLE_COLS = [
         empty-text="No rules — the tenant default is ALLOW (all hosts reachable). Add a TENANT * DENY catch-all plus ALLOW entries to build an allow-list."
         :row-attrs="{ 'data-testid': 'rule-row' }"
       >
-        <template #row="{ row }">
-          <td class="mono">{{ scopeLabel(row) }}</td>
-          <td><span class="badge" :class="actionClass(row.action)">{{ row.action }}</span></td>
-          <td class="mono">{{ row.hostPattern }}</td>
-          <td class="muted">{{ row.note }}</td>
-          <td class="right">
-            <button
+        <template #scope="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ scopeLabel(row) }}</div>
+        </template>
+        <template #action="{ row }">
+          <UBadge :color="actionColor(row.action)">{{ row.action }}</UBadge>
+        </template>
+        <template #hostPattern="{ row }">
+          <div class="font-mono text-xs wrap-break-word">{{ row.hostPattern }}</div>
+        </template>
+        <template #note="{ row }">
+          <div class="text-muted">{{ row.note }}</div>
+        </template>
+        <template #_actions="{ row }">
+          <div class="flex justify-end">
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
               :data-testid="`delete-${row.id}`"
-              class="btn-danger-sm"
               @click="remove(row)"
             >
-              <Icon name="trash" /> Delete
-            </button>
-          </td>
+              Delete
+            </UButton>
+          </div>
         </template>
       </DataTable>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 900px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.muted { color: var(--text-muted); font-size: 13px; }
-
-.form {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin-bottom: 16px; align-items: center;
-}
-.form select, .form input {
-  background: var(--bg-elevated); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 9px; font-size: 13px;
-}
-.form .host { width: 220px; }
-.form .sv   { width: 150px; }
-.form .note-input { width: 160px; }
-
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover { background: var(--fill-danger); opacity: 1; }
-
-.mono { font-family: var(--font-mono); word-break: break-all; }
-.right { text-align: right; }
-
-.badge {
-  border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: 12px; border: 1px solid transparent;
-}
-.a-allow { background: var(--fill-muted); color: var(--ok);     border-color: var(--ok); }
-.a-deny  { background: var(--fill-danger); color: var(--danger); border-color: var(--danger); }
-.a-ask   { background: var(--fill-accent); color: var(--accent-text); border-color: var(--accent-text); }
-</style>

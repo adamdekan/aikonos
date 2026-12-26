@@ -5,8 +5,10 @@
 // `canManage` only decides whether to *offer* an action — the `manager` flag on
 // a group is exactly what ListMemoryGroups returns it for — and a 403 that slips
 // through anyway flips manageDenied so the buttons stop being offered.
+import SelectField from "./ui/SelectField.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import ErrorBanner from "./ui/ErrorBanner.vue";
+import TabNav from "./ui/TabNav.vue";
 import { useToast } from "./ui/useToast.js";
 import { useUserStore } from "../store/user.js";
 import { listAgents } from "../api/admin.js";
@@ -147,6 +149,12 @@ function remove() {
   return runAction(deleteMemoryConcept, "Concept deleted.", { keepOpen: false });
 }
 
+const scopeTabs = computed(() => [
+  { key: "user", label: "Personal" },
+  ...(groups.value.length > 0 ? [{ key: "group", label: "Groups" }] : []),
+  ...(userStore.isAdmin ? [{ key: "agent", label: "Agents" }] : []),
+]);
+
 function setScope(next) {
   scope.value = next;
 }
@@ -165,94 +173,88 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="memory-pane">
-    <nav class="scope-tabs" aria-label="Memory scopes">
-      <button
-        type="button"
-        class="scope-tab"
-        :class="{ active: scope === 'user' }"
-        data-testid="memory-scope-user"
-        @click="setScope('user')"
-      >
-        Personal
-      </button>
-      <button
-        v-if="groups.length > 0"
-        type="button"
-        class="scope-tab"
-        :class="{ active: scope === 'group' }"
-        data-testid="memory-scope-group"
-        @click="setScope('group')"
-      >
-        Groups
-      </button>
-      <button
-        v-if="userStore.isAdmin"
-        type="button"
-        class="scope-tab"
-        :class="{ active: scope === 'agent' }"
-        data-testid="memory-scope-agent"
-        @click="setScope('agent')"
-      >
-        Agents
-      </button>
-    </nav>
-
-    <div v-if="scope === 'group'" class="instance-row">
-      <select v-model="groupId" data-testid="memory-group-select">
-        <option v-for="g in groups" :key="g.groupId" :value="g.groupId">{{ g.groupId }}</option>
-      </select>
-      <span v-if="activeGroup?.manager" class="badge badge-manager">manager</span>
+  <div class="flex flex-col gap-3">
+    <TabNav
+      class="px-0"
+      label="Memory scopes"
+      testid-prefix="memory-scope-"
+      :items="scopeTabs"
+      :model-value="scope"
+      @update:model-value="setScope"
+    />
+    <div v-if="scope === 'group'" class="flex flex-wrap items-center gap-2">
+      <SelectField
+        v-model="groupId"
+        data-testid="memory-group-select"
+        :items="groups.map((g) => ({ label: g.groupId, value: g.groupId }))"
+        class="w-full sm:w-56"
+      />
+      <UBadge v-if="activeGroup?.manager" color="primary">manager</UBadge>
     </div>
-
-    <div v-else-if="scope === 'agent'" class="instance-row">
-      <select v-model="agentId" data-testid="memory-agent-select">
-        <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name || a.id }}</option>
-      </select>
+    <div v-else-if="scope === 'agent'" class="flex flex-wrap items-center gap-2">
+      <SelectField
+        v-model="agentId"
+        data-testid="memory-agent-select"
+        :items="agents.map((a) => ({ label: a.name || a.id, value: a.id }))"
+        class="w-full sm:w-56"
+      />
     </div>
-
     <ErrorBanner v-if="loadError" :message="loadError">
       <template #action>
-        <button class="btn-ghost btn-sm" data-testid="memory-retry" @click="loadConcepts">Retry</button>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          data-testid="memory-retry"
+          @click="loadConcepts"
+        >
+          Retry
+        </UButton>
       </template>
     </ErrorBanner>
-
-    <p v-else-if="forbidden" class="hint" data-testid="memory-forbidden">
+    <p v-else-if="forbidden" class="text-xs text-muted" data-testid="memory-forbidden">
       You do not have access to this memory bundle.
     </p>
-
-    <p v-else-if="loading" class="hint">Loading…</p>
-
-    <p v-else-if="concepts.length === 0" class="hint">
+    <p v-else-if="loading" class="text-xs text-muted">Loading…</p>
+    <p v-else-if="concepts.length === 0" class="text-xs text-muted">
       No memory concepts in this bundle yet. Agents write them with the memory tool.
     </p>
-
-    <ul v-else class="concept-list">
+    <ul v-else class="flex flex-col gap-1">
       <li v-for="c in concepts" :key="c.id">
         <button
           type="button"
-          class="concept-row"
-          :class="{ deprecated: c.status === 'deprecated', active: selected?.meta?.id === c.id }"
+          class="memory-concept-row flex w-full flex-wrap items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-start text-sm hover:bg-elevated"
+          :class="{
+            'deprecated opacity-60': c.status === 'deprecated',
+            'active bg-accented': selected?.meta?.id === c.id,
+          }"
           data-testid="memory-concept-row"
           @click="openConcept(c.id)"
         >
-          <span class="concept-title">{{ c.title || c.id }}</span>
-          <span class="concept-badges">
-            <span class="badge">{{ c.type }}</span>
-            <span class="badge">{{ c.status }}</span>
-            <span class="badge">{{ c.trustTier }}</span>
-            <span v-if="c.stale" class="badge badge-stale">stale</span>
+          <span class="truncate">{{ c.title || c.id }}</span>
+          <span class="flex flex-wrap gap-1">
+            <UBadge>{{ c.type }}</UBadge>
+            <UBadge>{{ c.status }}</UBadge>
+            <UBadge>{{ c.trustTier }}</UBadge>
+            <UBadge v-if="c.stale" color="warning">stale</UBadge>
           </span>
         </button>
       </li>
     </ul>
-
-    <div v-if="selected" class="concept-detail" data-testid="memory-detail">
-      <dl class="detail-fields">
-        <dt>id</dt><dd class="mono">{{ selected.meta.id }}</dd>
-        <dt>type</dt><dd>{{ selected.meta.type }}</dd>
-        <dt>status</dt><dd>{{ selected.meta.status }}</dd>
-        <dt>trust</dt><dd>{{ selected.meta.trustTier }}</dd>
+    <div
+      v-if="selected"
+      class="flex flex-col gap-3 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+      data-testid="memory-detail"
+    >
+      <dl class="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm [&>dt]:text-muted">
+        <dt>id</dt>
+        <dd class="font-mono text-xs break-all">{{ selected.meta.id }}</dd>
+        <dt>type</dt>
+        <dd>{{ selected.meta.type }}</dd>
+        <dt>status</dt>
+        <dd>{{ selected.meta.status }}</dd>
+        <dt>trust</dt>
+        <dd>{{ selected.meta.trustTier }}</dd>
         <dt v-if="selected.meta.description">description</dt>
         <dd v-if="selected.meta.description">{{ selected.meta.description }}</dd>
         <dt v-if="selected.meta.tags?.length">tags</dt>
@@ -260,216 +262,49 @@ onMounted(async () => {
         <dt v-if="selected.meta.staleAfter">stale after</dt>
         <dd v-if="selected.meta.staleAfter">{{ selected.meta.staleAfter }}</dd>
         <dt v-if="selected.meta.generatedBy">generated by</dt>
-        <dd v-if="selected.meta.generatedBy" class="mono">{{ selected.meta.generatedBy }}</dd>
+        <dd v-if="selected.meta.generatedBy" class="font-mono text-xs break-all">
+          {{ selected.meta.generatedBy }}
+        </dd>
       </dl>
-
-      <pre class="detail-body" data-testid="memory-detail-body">{{ selected.body }}</pre>
-
-      <div v-if="canManage" class="detail-actions">
-        <button class="btn-ghost btn-sm" :disabled="busy" data-testid="memory-verify-btn" @click="verify">Verify</button>
-        <button class="btn-ghost btn-sm" :disabled="busy" data-testid="memory-deprecate-btn" @click="deprecate">Deprecate</button>
-        <button class="btn-ghost btn-sm danger" :disabled="busy" data-testid="memory-delete-btn" @click="remove">Delete</button>
+      <pre
+        class="max-h-72 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap"
+        data-testid="memory-detail-body"
+        >{{ selected.body }}</pre>
+      <div v-if="canManage" class="flex flex-wrap gap-2">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          :disabled="busy"
+          data-testid="memory-verify-btn"
+          @click="verify"
+        >
+          Verify
+        </UButton>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          :disabled="busy"
+          data-testid="memory-deprecate-btn"
+          @click="deprecate"
+        >
+          Deprecate
+        </UButton>
+        <UButton
+          color="error"
+          variant="ghost"
+          size="sm"
+          :disabled="busy"
+          data-testid="memory-delete-btn"
+          @click="remove"
+        >
+          Delete
+        </UButton>
       </div>
-      <p v-else class="hint" data-testid="memory-manage-hint">
-        Only a group manager or a tenant admin can verify, deprecate, or delete
-        concepts in this bundle.
+      <p v-else class="text-xs text-muted" data-testid="memory-manage-hint">
+        Only a group manager or a tenant admin can verify, deprecate, or delete concepts in this bundle.
       </p>
     </div>
   </div>
 </template>
-
-<style scoped>
-.memory-pane {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  max-height: 420px;
-  overflow-y: auto;
-}
-
-.scope-tabs {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-.scope-tab {
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  color: var(--text-muted);
-  font-size: 13px;
-  padding: 6px 10px;
-  cursor: pointer;
-}
-
-.scope-tab.active {
-  color: var(--text);
-  border-bottom-color: var(--accent-text);
-}
-
-.instance-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.instance-row select {
-  background: var(--bg-input, var(--bg));
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: 13px;
-  padding: 5px 8px;
-}
-
-.concept-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.concept-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: 13px;
-  padding: 6px 8px;
-  cursor: pointer;
-}
-
-.concept-row:hover {
-  background: var(--bg-hover);
-}
-
-.concept-row.active {
-  background: var(--bg-active);
-  border-color: var(--border);
-}
-
-.concept-row.deprecated {
-  opacity: 0.55;
-}
-
-.concept-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.concept-badges {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.badge {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-muted);
-  color: var(--text-muted);
-  font-size: 11px;
-  padding: 1px 6px;
-}
-
-.badge-stale {
-  border-color: var(--accent-text);
-  color: var(--accent-text);
-}
-
-.badge-manager {
-  border-color: var(--ok, var(--accent-text));
-  color: var(--ok, var(--accent-text));
-}
-
-.concept-detail {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.detail-fields {
-  display: grid;
-  grid-template-columns: 110px 1fr;
-  gap: 2px 8px;
-  margin: 0;
-  font-size: 12px;
-}
-
-.detail-fields dt {
-  color: var(--text-muted);
-}
-
-.detail-fields dd {
-  margin: 0;
-  color: var(--text);
-  word-break: break-word;
-}
-
-.detail-body {
-  margin: 0;
-  max-height: 180px;
-  overflow: auto;
-  background: var(--fill-muted);
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.detail-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
-.hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.btn-ghost {
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 5px 10px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.btn-ghost:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-
-.btn-ghost:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.btn-ghost.danger {
-  color: var(--danger);
-  border-color: var(--danger);
-}
-</style>

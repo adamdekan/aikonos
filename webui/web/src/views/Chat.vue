@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { usePromptStore } from "../store/prompt.js";
 import { useChatStore } from "../store/chat.js";
 import { useSessionsStore } from "../store/sessions.js";
@@ -21,6 +21,7 @@ import { useDelegation } from "../composables/useDelegation.js";
 import { createMessageHelpers, useAguiRun } from "../composables/useAguiRun.js";
 
 const route         = useRoute();
+const router        = useRouter();
 const promptStore   = usePromptStore();
 const chatStore     = useChatStore();
 const sessionsStore = useSessionsStore();
@@ -54,7 +55,7 @@ const {
 } = useSoulEditor(agentId);
 
 const { maybeCreateSession, persistSessionMessages, initResume } = useSessionLifecycle({
-  route, chatStore, sessionsStore, agentId, agentName, messages,
+  route, router, chatStore, sessionsStore, agentId, agentName, messages,
 });
 
 const { addUser, addAssistant, currentAssistant, findTool } = createMessageHelpers(messages, chatStore);
@@ -200,213 +201,141 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="chat">
-    <!-- Per-agent personality button — only shown when caller can edit -->
-    <div v-if="agentId && soulEditable !== null" class="chat-header">
-      <button
-        class="btn-personality"
-        data-testid="personality-btn"
-        @click="openSoulModal"
+  <UDashboardPanel :ui="{ body: 'gap-0 overflow-hidden p-0 sm:gap-0 sm:p-0' }">
+    <template #header>
+      <UDashboardNavbar
+        :title="agentName() || 'Chat'"
+        :icon="agentId ? 'i-lucide-bot' : 'i-lucide-message-square'"
       >
-        Personality
-      </button>
-    </div>
-
-    <div
-      v-if="delegation"
-      class="delegation-banner"
-      role="note"
-      data-testid="delegation-banner"
-    >
-      Delegated by {{ delegation.from }}, limited to:
-      {{ delegation.scopes.length ? delegation.scopes.join(", ") : "no scopes" }}<template v-if="delegation.maxCost > 0">
-        (max {{ delegation.maxCost }} cost units)</template>
-    </div>
-
-    <ErrorBanner
-      v-if="discoveryFailed"
-      class="discovery-banner"
-      message="Mention and tool palettes unavailable"
-    >
-      <template #action>
-        <button
-          class="btn-ghost-chat"
-          data-testid="discovery-retry-btn"
-          @click="discoveryStore.refresh()"
-        >Retry</button>
-      </template>
-    </ErrorBanner>
-
-    <MessageList
-      :messages="messages"
-      :running="running"
-      :text-streaming="textStreaming"
-      @reply="onReply"
-      @edit="onEdit"
-    >
-      <ApprovalCard
-        v-for="a in approvals"
-        :key="a.toolCallId"
-        :request="a"
-        @done="removeApproval"
-      />
-    </MessageList>
-
-    <!-- Personality editor modal -->
-    <Modal
-      :open="showSoulModal"
-      title="Agent Personality"
-      @close="showSoulModal = false"
-    >
-      <FormField
-        label="Personality (markdown, ≤ 4096 bytes)"
-        :error="soulError"
+        <template #right>
+          <!-- Only shown when the caller can edit the agent's personality. -->
+          <UButton
+            v-if="agentId && soulEditable !== null"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-sparkles"
+            label="Personality"
+            data-testid="personality-btn"
+            @click="openSoulModal"
+          />
+        </template>
+      </UDashboardNavbar>
+    </template>
+    <template #body>
+      <UAlert
+        v-if="delegation"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-send"
+        role="note"
+        class="mx-auto mt-4 w-[calc(100%-2rem)] max-w-3xl shrink-0"
+        data-testid="delegation-banner"
       >
-        <textarea
-          v-model="soulDraft"
-          data-testid="soul-textarea"
-          rows="8"
-          style="font-family: monospace; resize: vertical;"
-          placeholder="Describe how this agent should behave…"
-        />
-        <span
-          class="soul-counter"
-          :class="{ 'soul-counter--over': soulDraftBytes > 4096 }"
-        >
-          {{ soulDraftBytes }} / 4096 bytes
-        </span>
-      </FormField>
-
-      <template #footer>
-        <button class="btn-ghost-chat" @click="showSoulModal = false">Cancel</button>
-        <button
-          class="btn-primary-chat"
-          data-testid="soul-save-btn"
-          :disabled="soulSaving || soulDraftBytes > 4096"
-          @click="saveSoul"
-        >
-          {{ soulSaving ? "Saving…" : "Save" }}
-        </button>
-      </template>
-    </Modal>
-
-    <!-- Delegation confirm modal -->
-    <Modal
-      :open="!!pendingDelegation"
-      title="Delegate task"
-      @close="cancelDelegate"
-    >
-      <template v-if="pendingDelegation">
-        <p v-if="pendingDelegation.target.groupId != null">
-          Delegate to group <strong>{{ pendingDelegation.target.displayName }}</strong>
-          ({{ pendingDelegation.target.memberCount }} people)?
-        </p>
-        <p v-else>
-          Delegate to <strong>{{ pendingDelegation.target.displayName }}</strong>:
-        </p>
-        <p style="margin-top: 8px; word-break: break-word;">
-          {{ pendingDelegation.text }}
-        </p>
-      </template>
-
-      <template #footer>
-        <button
-          class="btn-ghost-chat"
-          data-testid="delegate-cancel-btn"
-          @click="cancelDelegate"
-        >Cancel</button>
-        <button
-          class="btn-primary-chat"
-          data-testid="delegate-confirm-btn"
-          @click="confirmDelegate"
-        >Confirm</button>
-      </template>
-    </Modal>
-
-    <div class="chat-footer">
-      <div class="chat-footer-inner">
-        <SessionUsage
-          :session-id="chatStore.activeSessionId || ''"
-          :running="running"
-          :has-content="messages.length > 0"
-        />
-        <Composer
-          ref="composerRef"
-          v-model="draft"
-          :running="running"
-          placeholder="Message Aikonos…"
-          @submit="submit"
-          @stop="stop"
-        />
+        <template #description>
+          Delegated by {{ delegation.from }}, limited to:
+          {{ delegation.scopes.length ? delegation.scopes.join(", ") : "no scopes" }}
+          <template v-if="delegation.maxCost > 0">(max {{ delegation.maxCost }} cost units)</template>
+        </template>
+      </UAlert>
+      <ErrorBanner
+        v-if="discoveryFailed"
+        class="mx-auto mt-4 w-[calc(100%-2rem)] max-w-3xl shrink-0"
+        message="Mention and tool palettes unavailable"
+      >
+        <template #action>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            data-testid="discovery-retry-btn"
+            @click="discoveryStore.refresh()"
+          >
+            Retry
+          </UButton>
+        </template>
+      </ErrorBanner>
+      <MessageList
+        :messages="messages"
+        :running="running"
+        :text-streaming="textStreaming"
+        @reply="onReply"
+        @edit="onEdit"
+      >
+        <ApprovalCard v-for="a in approvals" :key="a.toolCallId" :request="a" @done="removeApproval" />
+      </MessageList>
+      <!-- Personality editor modal -->
+      <Modal :open="showSoulModal" title="Agent Personality" @close="showSoulModal = false">
+        <FormField label="Personality (markdown, ≤ 4096 bytes)" :error="soulError">
+          <UTextarea
+            class="w-full"
+            v-model="soulDraft"
+            data-testid="soul-textarea"
+            :rows="8"
+            :ui="{ base: 'font-mono' }"
+            placeholder="Describe how this agent should behave…"
+          />
+          <span :class="['text-xs tabular-nums', soulDraftBytes > 4096 ? 'text-error' : 'text-muted']"
+            >{{ soulDraftBytes }} / 4096 bytes</span
+          >
+        </FormField>
+        <template #footer>
+          <UButton color="neutral" variant="ghost" @click="showSoulModal = false">Cancel</UButton>
+          <UButton
+            data-testid="soul-save-btn"
+            :disabled="soulSaving || soulDraftBytes > 4096"
+            @click="saveSoul"
+          >
+            {{ soulSaving ? "Saving…" : "Save" }}
+          </UButton>
+        </template>
+      </Modal>
+      <!-- Delegation confirm modal -->
+      <Modal :open="!!pendingDelegation" title="Delegate task" @close="cancelDelegate">
+        <template v-if="pendingDelegation">
+          <p v-if="pendingDelegation.target.groupId != null">
+            Delegate to group <strong>{{ pendingDelegation.target.displayName }}</strong> ({{
+              pendingDelegation.target.memberCount
+            }}
+            people)?
+          </p>
+          <p v-else>
+            Delegate to <strong>{{ pendingDelegation.target.displayName }}</strong>:
+          </p>
+          <p class="rounded-md bg-elevated p-3 text-sm break-words whitespace-pre-wrap">
+            {{ pendingDelegation.text }}
+          </p>
+        </template>
+        <template #footer>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            data-testid="delegate-cancel-btn"
+            @click="cancelDelegate"
+          >
+            Cancel
+          </UButton>
+          <UButton data-testid="delegate-confirm-btn" @click="confirmDelegate">Confirm</UButton>
+        </template>
+      </Modal>
+    </template>
+    <template #footer>
+      <div class="shrink-0 px-4 pb-4 sm:px-6">
+        <div class="mx-auto flex w-full max-w-3xl flex-col gap-1.5">
+          <SessionUsage
+            :session-id="chatStore.activeSessionId || ''"
+            :running="running"
+            :has-content="messages.length > 0"
+          />
+          <Composer
+            ref="composerRef"
+            v-model="draft"
+            :running="running"
+            placeholder="Message Aikonos…"
+            @submit="submit"
+            @stop="stop"
+          />
+        </div>
       </div>
-    </div>
-  </div>
+    </template>
+  </UDashboardPanel>
 </template>
-
-<style scoped>
-.chat {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  position: relative;
-}
-
-.chat-header {
-  padding: 8px 1.5rem 0;
-  display: flex;
-  justify-content: flex-end;
-  flex-shrink: 0;
-}
-
-.btn-personality {
-  background: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 6px);
-  padding: 4px 12px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.btn-personality:hover { background: var(--bg-hover); color: var(--text); }
-
-.discovery-banner {
-  margin: 8px 1.5rem 0;
-  flex-shrink: 0;
-}
-
-.delegation-banner {
-  margin: 8px 1.5rem 0;
-  flex-shrink: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-muted);
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-}
-
-.btn-ghost-chat {
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 6px); padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary-chat {
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm, 6px);
-  padding: 7px 13px; font-size: 13px; cursor: pointer;
-}
-.btn-primary-chat:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.soul-counter { font-size: 11px; color: var(--text-muted); }
-.soul-counter--over { color: var(--danger); font-weight: 600; }
-
-.chat-footer {
-  padding: 0.75rem 1.5rem 1.25rem;
-  flex-shrink: 0;
-}
-
-/* Same 800px centered column as the message list so input lines up with the bubbles. */
-.chat-footer-inner {
-  max-width: 800px;
-  margin: 0 auto;
-}
-</style>

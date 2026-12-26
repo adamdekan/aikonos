@@ -1,4 +1,6 @@
 <script setup>
+import DataTable from "../../components/ui/DataTable.vue";
+import SelectField from "../../components/ui/SelectField.vue";
 import { ref, computed, inject } from "vue";
 import { deriveUser, effectiveSkills, effectiveSkillBundles } from "./access-derive.js";
 import { assignRole, revokeRole } from "../../api/admin.js";
@@ -132,203 +134,271 @@ async function revokeDirectSkill(skillIdVal) {
   if (!selectedUser.value) return;
   await doRevoke(selectedUser.value.id, "permitted_group", `skill:${skillIdVal}`);
 }
+
+const TOOL_COLS = [
+  { key: "skillId", label: "Tool" },
+  { key: "provenance", label: "Provenance" },
+  { key: "_actions", label: "" },
+];
+const BUNDLE_COLS = [
+  { key: "bundle", label: "Skill" },
+  { key: "provenance", label: "Provenance" },
+];
 </script>
 
 <template>
-  <div class="master-detail" data-testid="pane-Users">
-    <div class="master-pane">
-      <input
+  <div class="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]" data-testid="pane-Users">
+    <div
+      class="flex max-h-72 flex-col gap-1 overflow-y-auto rounded-lg border border-default p-2 lg:max-h-[70vh]"
+    >
+      <UInput
         v-model="search"
-        class="search-input"
+        icon="i-lucide-search"
+        class="w-full"
         placeholder="Search users…"
         data-testid="user-search"
       />
-      <div v-if="loading" class="list-loading">Loading…</div>
-      <div
+      <div v-if="loading" class="px-2 py-4 text-sm text-muted">Loading…</div>
+      <UButton
         v-for="p in filteredUsers"
         :key="p.id"
-        :class="['list-item', { active: selectedUser?.id === p.id }]"
+        color="neutral"
+        :variant="selectedUser?.id === p.id ? 'soft' : 'ghost'"
+        :class="['w-full shrink-0 flex-col items-start gap-0', selectedUser?.id === p.id && 'active']"
+        :aria-pressed="selectedUser?.id === p.id"
         :data-testid="`user-row-${p.id}`"
         @click="selectUser(p)"
       >
-        <span class="item-name">{{ p.displayName ?? p.email ?? p.id.replace(/^user:/, '') }}</span>
-        <span class="item-sub">{{ p.email }}</span>
-      </div>
-      <div v-if="!loading && filteredUsers.length === 0" class="list-empty">No users.</div>
+        <span class="max-w-full truncate text-highlighted">{{
+          p.displayName ?? p.email ?? p.id.replace(/^user:/, "")
+        }}</span>
+        <span class="max-w-full truncate text-xs font-normal text-muted">{{ p.email }}</span>
+      </UButton>
+      <div v-if="!loading && filteredUsers.length === 0" class="px-2 py-4 text-sm text-muted">No users.</div>
     </div>
-
-    <div class="detail-pane" data-testid="user-detail-pane">
-      <div v-if="!selectedUser" class="detail-empty">Select a user to view details.</div>
-
+    <div class="min-w-0 rounded-lg border border-default" data-testid="user-detail-pane">
+      <div v-if="!selectedUser" class="p-8 text-center text-sm text-muted">
+        Select a user to view details.
+      </div>
       <template v-else>
         <!-- Identity header -->
-        <div class="detail-section">
-          <div class="detail-title">{{ selectedUser.displayName ?? selectedUser.email ?? selectedUser.id }}</div>
-          <div class="detail-meta">
-            <span v-if="selectedUser.email" class="meta-item">{{ selectedUser.email }}</span>
-            <span class="meta-item mono small" :title="selectedUser.id">{{ selectedUser.id }}</span>
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-base font-semibold text-highlighted">
+            {{ selectedUser.displayName ?? selectedUser.email ?? selectedUser.id }}
+          </div>
+          <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+            <span v-if="selectedUser.email">{{ selectedUser.email }}</span>
+            <span class="font-mono text-xs break-all" :title="selectedUser.id">{{ selectedUser.id }}</span>
           </div>
         </div>
-
         <!-- Groups -->
-        <div class="detail-section">
-          <div class="section-label">Groups</div>
-          <div class="chips-row">
-            <span
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">Groups</div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UBadge
               v-for="gname in selUserData?.groups ?? []"
               :key="gname"
-              class="chip"
+              variant="outline"
+              size="md"
+              class="gap-1"
               :data-testid="`user-group-chip-${gname}`"
             >
               {{ gname }}
-              <button class="chip-x" :disabled="mutating" @click="removeUserFromGroup(gname)" title="Remove from group" :data-testid="`user-remove-group-${gname}`">×</button>
-            </span>
-            <span v-if="(selUserData?.groups ?? []).length === 0" class="no-items">No groups.</span>
-          </div>
-
-          <!-- Add to group -->
-          <div class="add-row">
-            <select
-              class="dropdown"
-              :disabled="mutating"
-              @change="(e) => { if (e.target.value) { addUserToGroup(e.target.value); e.target.value = ''; } }"
-              data-testid="add-to-group-select"
+              <UButton
+                color="neutral"
+                variant="link"
+                size="xs"
+                icon="i-lucide-x"
+                class="-me-1 p-0"
+                aria-label="Remove from group"
+                :disabled="mutating"
+                @click="removeUserFromGroup(gname)"
+                title="Remove from group"
+                :data-testid="`user-remove-group-${gname}`"
+              ></UButton>
+            </UBadge>
+            <span v-if="(selUserData?.groups ?? []).length === 0" class="text-sm text-dimmed"
+              >No groups.</span
             >
-              <option value="">Add to group…</option>
-              <option v-for="g in groupDropOptions" :key="g.name" :value="g.name" :data-testid="`add-to-group-opt-${g.name}`">{{ g.name }}</option>
-            </select>
-            <button class="btn-ghost-sm" data-testid="toggle-new-group-input" @click="toggleNewGroupInput">+ New group</button>
           </div>
-          <div v-if="showNewGroupInput" class="inline-form">
-            <input
+          <!-- Add to group -->
+          <div class="flex flex-wrap items-center gap-2">
+            <SelectField
+              :disabled="mutating"
+              model-value=""
+              @update:model-value="addUserToGroup"
+              data-testid="add-to-group-select"
+              placeholder="Add to group…"
+              searchable
+              :items="
+                groupDropOptions.map((g) => ({
+                  label: g.name,
+                  value: g.name,
+                  testid: `add-to-group-opt-${g.name}`,
+                }))
+              "
+              class="w-full sm:w-72"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              data-testid="toggle-new-group-input"
+              @click="toggleNewGroupInput"
+            >
+              + New group
+            </UButton>
+          </div>
+          <div v-if="showNewGroupInput" class="flex flex-wrap items-center gap-2">
+            <UInput
               v-model="newGroupName"
-              class="inline-input"
+              class="w-full"
               placeholder="new-group-name"
               data-testid="new-group-name-input"
               @keydown.enter="createGroupAndAdd"
             />
-            <button class="btn-primary-sm" :disabled="mutating" @click="createGroupAndAdd">Create &amp; Add</button>
-            <button class="btn-ghost-sm" @click="toggleNewGroupInput">Cancel</button>
-            <span v-if="newGroupNameError" class="inline-err" data-testid="new-group-name-error">{{ newGroupNameError }}</span>
+            <UButton size="sm" :disabled="mutating" @click="createGroupAndAdd">Create &amp; Add</UButton>
+            <UButton color="neutral" variant="outline" size="sm" @click="toggleNewGroupInput">
+              Cancel
+            </UButton>
+            <span
+              v-if="newGroupNameError"
+              class="w-full text-xs text-error"
+              data-testid="new-group-name-error"
+              >{{ newGroupNameError }}</span
+            >
           </div>
         </div>
-
         <!-- Tenant role -->
-        <div class="detail-section">
-          <div class="section-label">
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">
             Tenant role
-            <span v-if="!tRef" class="hint">(no tenant tuple — controls disabled)</span>
+            <span v-if="!tRef" class="text-xs text-muted">(no tenant tuple — controls disabled)</span>
           </div>
-          <div class="chips-row">
-            <span
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UBadge
               v-for="tr in selUserData?.tenantRoles ?? []"
               :key="tr.relation + tr.object"
-              class="chip chip-tenant"
+              color="primary"
+              variant="outline"
+              size="md"
+              class="gap-1"
             >
               {{ tr.relation }}
-              <button class="chip-x" :disabled="mutating || !tRef" @click="removeTenantRole(tr.relation)" title="Revoke">×</button>
-            </span>
-            <span v-if="(selUserData?.tenantRoles ?? []).length === 0" class="no-items">No tenant role.</span>
+              <UButton
+                color="neutral"
+                variant="link"
+                size="xs"
+                icon="i-lucide-x"
+                class="-me-1 p-0"
+                aria-label="Revoke"
+                :disabled="mutating || !tRef"
+                @click="removeTenantRole(tr.relation)"
+                title="Revoke"
+              ></UButton>
+            </UBadge>
+            <span v-if="(selUserData?.tenantRoles ?? []).length === 0" class="text-sm text-dimmed"
+              >No tenant role.</span
+            >
           </div>
-          <div v-if="tRef" class="add-row">
-            <button
-              class="btn-ghost-sm"
+          <div v-if="tRef" class="flex flex-wrap items-center gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :disabled="mutating || tenantRoleLoading"
               data-testid="set-role-member"
               @click="setTenantRole('member')"
-            >Set member</button>
-            <button
-              class="btn-ghost-sm"
+            >
+              Set member
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
               :disabled="mutating || tenantRoleLoading"
               data-testid="set-role-admin"
               @click="setTenantRole('admin')"
-            >Set admin</button>
+            >
+              Set admin
+            </UButton>
           </div>
         </div>
-
         <!-- Effective tools -->
-        <div class="detail-section">
-          <div class="section-label">Effective Tools</div>
-          <table v-if="selUserSkills.length > 0" class="skills-table">
-            <thead>
-              <tr>
-                <th>Tool</th>
-                <th>Provenance</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="sk in selUserSkills" :key="sk.skillId">
-                <td class="mono">{{ sk.skillId }}</td>
-                <td>
-                  <span
-                    v-for="(prov, pi) in sk.provenance"
-                    :key="pi"
-                    :class="['prov-badge', prov.kind === 'direct' ? 'prov-direct' : 'prov-group']"
-                  >
-                    {{ prov.kind === "direct" ? "direct" : `via ${prov.group}` }}
-                  </span>
-                </td>
-                <td class="right">
-                  <button
-                    v-if="sk.provenance.some((p) => p.kind === 'direct')"
-                    class="btn-danger-sm"
-                    :disabled="mutating"
-                    :data-testid="`revoke-direct-skill-${sk.skillId}`"
-                    @click="revokeDirectSkill(sk.skillId)"
-                  >Revoke</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <div v-else class="no-items">No tools.</div>
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">Effective Tools</div>
+          <DataTable v-if="selUserSkills.length > 0" :columns="TOOL_COLS" :rows="selUserSkills">
+            <template #skillId="{ row }">
+              <span class="font-mono text-xs wrap-break-word">{{ row.skillId }}</span>
+            </template>
+            <template #provenance="{ row }">
+              <div class="flex flex-wrap gap-1">
+                <UBadge
+                  v-for="(prov, pi) in row.provenance"
+                  :key="pi"
+                  :color="prov.kind === 'direct' ? 'warning' : 'neutral'"
+                >
+                  {{ prov.kind === "direct" ? "direct" : `via ${prov.group}` }}
+                </UBadge>
+              </div>
+            </template>
+            <template #_actions="{ row }">
+              <div class="flex justify-end">
+                <UButton
+                  v-if="row.provenance.some((p) => p.kind === 'direct')"
+                  color="error"
+                  variant="soft"
+                  size="sm"
+                  :disabled="mutating"
+                  :data-testid="`revoke-direct-skill-${row.skillId}`"
+                  label="Revoke"
+                  @click="revokeDirectSkill(row.skillId)"
+                />
+              </div>
+            </template>
+          </DataTable>
+          <div v-else class="text-sm text-dimmed">No tools.</div>
         </div>
-
         <!-- Assigned skills (bundles) -->
-        <div class="detail-section">
-          <div class="section-label">Assigned Skills</div>
-          <table v-if="selUserBundles.length > 0" class="skills-table">
-            <thead>
-              <tr>
-                <th>Skill</th>
-                <th>Provenance</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="b in selUserBundles" :key="b.bundleId">
-                <td>{{ bundleName(b.bundleId) }}</td>
-                <td>
-                  <span
-                    v-for="(prov, pi) in b.provenance"
-                    :key="pi"
-                    :class="['prov-badge', prov.kind === 'direct' ? 'prov-direct' : 'prov-group']"
-                  >
-                    {{ prov.kind === "direct" ? "direct" : `via ${prov.group}` }}
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <div v-else class="no-items">No skills.</div>
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">Assigned Skills</div>
+          <DataTable v-if="selUserBundles.length > 0" :columns="BUNDLE_COLS" :rows="selUserBundles">
+            <template #bundle="{ row }">{{ bundleName(row.bundleId) }}</template>
+            <template #provenance="{ row }">
+              <div class="flex flex-wrap gap-1">
+                <UBadge
+                  v-for="(prov, pi) in row.provenance"
+                  :key="pi"
+                  :color="prov.kind === 'direct' ? 'warning' : 'neutral'"
+                >
+                  {{ prov.kind === "direct" ? "direct" : `via ${prov.group}` }}
+                </UBadge>
+              </div>
+            </template>
+          </DataTable>
+          <div v-else class="text-sm text-dimmed">No skills.</div>
         </div>
-
         <!-- Agents -->
-        <div class="detail-section">
-          <div class="section-label">Agents</div>
-          <div class="agents-row">
-            <div class="agents-col">
-              <div class="col-label">Owned Agents</div>
-              <div v-for="ref in selUserData?.agentsOwned ?? []" :key="ref" class="agent-item">
+        <div class="flex flex-col gap-2.5 border-b border-default p-4 last:border-b-0">
+          <div class="text-sm font-semibold text-highlighted">Agents</div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div class="flex flex-col gap-1">
+              <div class="text-xs text-muted">Owned Agents</div>
+              <div v-for="ref in selUserData?.agentsOwned ?? []" :key="ref" class="text-sm">
                 {{ agentName(ref) }}
               </div>
-              <div v-if="(selUserData?.agentsOwned ?? []).length === 0" class="no-items">None.</div>
+              <div v-if="(selUserData?.agentsOwned ?? []).length === 0" class="text-sm text-dimmed">
+                None.
+              </div>
             </div>
-            <div class="agents-col">
-              <div class="col-label">Assigned Agents</div>
-              <div v-for="ref in selUserData?.agentsUsable ?? []" :key="ref" class="agent-item">
+            <div class="flex flex-col gap-1">
+              <div class="text-xs text-muted">Assigned Agents</div>
+              <div v-for="ref in selUserData?.agentsUsable ?? []" :key="ref" class="text-sm">
                 {{ agentName(ref) }}
               </div>
-              <div v-if="(selUserData?.agentsUsable ?? []).length === 0" class="no-items">None.</div>
+              <div v-if="(selUserData?.agentsUsable ?? []).length === 0" class="text-sm text-dimmed">
+                None.
+              </div>
             </div>
           </div>
         </div>
@@ -336,143 +406,3 @@ async function revokeDirectSkill(skillIdVal) {
     </div>
   </div>
 </template>
-
-<style scoped>
-/* ── master-detail ─────────────────────────────────────────────────── */
-.master-detail {
-  display: flex; gap: 16px; min-height: 420px;
-}
-.master-pane {
-  width: 240px; flex-shrink: 0;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  overflow-y: auto; display: flex; flex-direction: column;
-}
-.search-input {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 6px 9px; font-size: 13px; margin: 8px;
-  width: calc(100% - 16px);
-}
-.list-loading { padding: 12px; color: var(--text-muted); font-size: 13px; }
-.list-empty   { padding: 12px; color: var(--text-muted); font-size: 13px; font-style: italic; }
-.list-item {
-  padding: 10px 12px; cursor: pointer; border-bottom: 1px solid var(--border);
-  transition: background 0.1s;
-}
-.list-item:last-child { border-bottom: none; }
-.list-item:hover { background: var(--bg-hover); }
-.list-item.active { background: var(--bg-active); }
-.item-name { display: block; font-size: 13px; font-weight: 500; }
-.item-sub  { display: block; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
-
-.detail-pane {
-  flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 20px; overflow-y: auto;
-}
-
-@media (max-width: 720px) {
-  .master-detail { flex-direction: column; min-height: 0; }
-  .master-pane { width: 100%; max-height: 260px; }
-  .item-sub { max-width: none; }
-  .detail-pane { padding: 14px; }
-  .detail-empty { margin-top: 24px; }
-}
-.detail-empty { color: var(--text-muted); font-size: 14px; font-style: italic; margin-top: 60px; text-align: center; }
-
-.detail-title { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
-.detail-meta  { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
-.meta-item { font-size: 12px; color: var(--text-muted); }
-.meta-item.mono { font-family: var(--font-mono); font-size: 11px; }
-.meta-item.small { font-size: 11px; }
-
-.detail-section { margin-bottom: 22px; }
-.section-label  { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 8px; }
-
-.hint       { color: var(--text-muted); font-size: 12px; }
-.hint.small { font-size: 11px; }
-
-/* ── chips ─────────────────────────────────────────────────────────── */
-.chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--fill-muted); color: var(--text);
-  border: 1px solid var(--border); border-radius: 12px;
-  padding: 2px 10px; font-size: 12px;
-}
-.chip-tenant { border-color: var(--accent-text); color: var(--accent-text); background: var(--fill-accent); }
-.chip-x {
-  background: none; border: none; color: inherit; cursor: pointer;
-  padding: 0 2px; font-size: 14px; line-height: 1; opacity: 0.7;
-}
-.chip-x:hover:not(:disabled) { opacity: 1; }
-.chip-x:disabled { cursor: default; opacity: 0.3; }
-
-.no-items { color: var(--text-muted); font-size: 12px; font-style: italic; }
-
-/* ── add-row / inline-form ──────────────────────────────────────────── */
-.add-row {
-  display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px;
-}
-.dropdown {
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 5px 9px; font-size: 13px; min-width: 180px; cursor: pointer;
-}
-.inline-form {
-  display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px;
-}
-.inline-input {
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 5px 9px; font-size: 13px; font-family: var(--font-mono); min-width: 180px;
-}
-.inline-err { color: var(--danger); font-size: 12px; }
-
-/* ── skills table ──────────────────────────────────────────────────── */
-.skills-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.skills-table th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); padding: 4px 8px; border-bottom: 1px solid var(--border); }
-.skills-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.skills-table tr:last-child td { border-bottom: none; }
-.prov-badge {
-  display: inline-block; border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: 11px; margin-right: 4px; border: 1px solid transparent;
-}
-.prov-direct { background: var(--fill-accent); color: var(--accent-text); border-color: var(--accent-text); }
-.prov-group  { background: var(--fill-muted);  color: var(--text-muted); border-color: var(--border); }
-
-/* ── agents ────────────────────────────────────────────────────────── */
-.agents-row { display: flex; gap: 24px; }
-.agents-col { flex: 1; }
-.col-label  { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-bottom: 6px; }
-.agent-item { font-size: 13px; padding: 3px 0; }
-
-/* ── buttons ─────────────────────────────────────────────────────────── */
-.btn-primary-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
-}
-.btn-primary-sm:hover:not(:disabled) { background: var(--accent-hover); }
-.btn-primary-sm:disabled { opacity: 0.5; cursor: default; }
-
-.btn-ghost-sm {
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
-}
-.btn-ghost-sm:hover:not(:disabled) { background: var(--bg-hover); }
-.btn-ghost-sm:disabled { opacity: 0.5; cursor: default; }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover:not(:disabled) { background: var(--fill-danger); opacity: 1; }
-.btn-danger-sm:disabled { opacity: 0.3; cursor: default; }
-
-.mono { font-family: var(--font-mono); }
-.right { text-align: right; }
-</style>

@@ -24,6 +24,7 @@ vi.mock("../api/admin.js", () => ({
 import Mcp from "../views/admin/Mcp.vue";
 import * as adminApi from "../api/admin.js";
 import { useToast } from "../components/ui/useToast.js";
+import { choose, selectValue } from "./ui.js";
 
 const SAMPLE_CONN = {
   id: "c1",
@@ -52,7 +53,7 @@ describe("Mcp.vue", () => {
     vi.clearAllMocks();
     // drain any leftover toasts between tests
     const { toasts } = useToast();
-    toasts.splice(0);
+    toasts.value = [];
     // Delete asks first; tests that check the question override this.
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
@@ -70,7 +71,7 @@ describe("Mcp.vue", () => {
     // bearer token value must never leak into the rendered DOM
     expect(w.text()).not.toContain("secret");
     // ui-set: DataTable renders the table
-    expect(w.find(".dt-table").exists()).toBe(true);
+    expect(w.find("table").exists()).toBe(true);
   });
 
   it("addMcpConnection is called with correct body including bearerToken when auth_type=bearer", async () => {
@@ -83,8 +84,8 @@ describe("Mcp.vue", () => {
 
     await w.find("[data-testid='conn-name']").setValue("my-server");
     await w.find("[data-testid='conn-url']").setValue("https://mcp.example.com");
-    await w.find("[data-testid='conn-transport']").setValue("streamable_http");
-    await w.find("[data-testid='conn-auth-type']").setValue("bearer");
+    await choose(w.find("[data-testid='conn-transport']"), "streamable_http");
+    await choose(w.find("[data-testid='conn-auth-type']"), "bearer");
     await w.find("[data-testid='conn-bearer']").setValue("secret-token");
     await w.find("[data-testid='add-conn-btn']").trigger("click");
     await flushPromises();
@@ -107,7 +108,7 @@ describe("Mcp.vue", () => {
     const w = mount(Mcp, { global: { plugins: [router] } });
     await flushPromises();
 
-    await w.find("[data-testid='conn-auth-type']").setValue("none");
+    await choose(w.find("[data-testid='conn-auth-type']"), "none");
     expect(w.find("[data-testid='conn-bearer']").exists()).toBe(false);
   });
 
@@ -121,7 +122,7 @@ describe("Mcp.vue", () => {
 
     await w.find("[data-testid='conn-name']").setValue("no-auth");
     await w.find("[data-testid='conn-url']").setValue("https://mcp.example.com");
-    await w.find("[data-testid='conn-auth-type']").setValue("none");
+    await choose(w.find("[data-testid='conn-auth-type']"), "none");
     await w.find("[data-testid='add-conn-btn']").trigger("click");
     await flushPromises();
 
@@ -141,8 +142,8 @@ describe("Mcp.vue", () => {
 
     expect(w.find("[data-testid='conn-name']").element.value).toBe("my-server");
     expect(w.find("[data-testid='conn-url']").element.value).toBe("https://mcp.example.com");
-    expect(w.find("[data-testid='conn-transport']").element.value).toBe("streamable_http");
-    expect(w.find("[data-testid='conn-auth-type']").element.value).toBe("bearer");
+    expect(selectValue(w.find("[data-testid='conn-transport']"))).toBe("streamable_http");
+    expect(selectValue(w.find("[data-testid='conn-auth-type']"))).toBe("bearer");
   });
 
   it("updateMcpConnection is called with correct id and body on edit submit", async () => {
@@ -240,7 +241,7 @@ describe("Mcp.vue", () => {
     expect(adminApi.listMcpConnections).toHaveBeenCalledTimes(1);
     // no toast
     const { toasts } = useToast();
-    expect(toasts.filter(t => t.type === "ok").length).toBe(0);
+    expect(toasts.value.filter(t => t.color === "success").length).toBe(0);
   });
 
   it("update submit with forbidden response shows error banner, form NOT cleared", async () => {
@@ -308,7 +309,7 @@ describe("Mcp.vue", () => {
     await flushPromises();
 
     const { toasts } = useToast();
-    expect(toasts.some(t => t.type === "ok")).toBe(true);
+    expect(toasts.value.some(t => t.color === "success")).toBe(true);
   });
 
   it("delete success fires a toast", async () => {
@@ -323,7 +324,7 @@ describe("Mcp.vue", () => {
     await flushPromises();
 
     const { toasts } = useToast();
-    expect(toasts.some(t => t.type === "ok")).toBe(true);
+    expect(toasts.value.some(t => t.color === "success")).toBe(true);
   });
 
   // AG-02: a connector can be granted to one user or a group next to agents.
@@ -382,7 +383,7 @@ describe("Mcp.vue", () => {
     expect(w.findAll("[data-testid='conn-tool-row']").length).toBe(1);
     expect(w.find("[data-testid='tool-status-query_rows']").text()).toBe("unconfirmed");
 
-    await w.find("[data-testid='tool-class-query_rows']").setValue("read_only");
+    await choose(w.find("[data-testid='tool-class-query_rows']"), "read_only");
     await w.find("[data-testid='tool-confirm-query_rows']").trigger("click");
     await flushPromises();
     expect(adminApi.upsertSkill).toHaveBeenCalledWith("mcp:c1:query_rows", { effectClass: "read_only", enabled: true });
@@ -401,7 +402,7 @@ describe("Mcp.vue", () => {
 
     await w.find("[data-testid='conn-name']").setValue("oauth-server");
     await w.find("[data-testid='conn-url']").setValue("https://mcp.example.com/mcp");
-    await w.find("[data-testid='conn-auth-type']").setValue("oauth");
+    await choose(w.find("[data-testid='conn-auth-type']"), "oauth");
     expect(w.find("[data-testid='conn-bearer']").exists()).toBe(false);
     await w.find("[data-testid='conn-oauth-client-id']").setValue("pre-registered");
     await w.find("[data-testid='conn-oauth-client-secret']").setValue("s3cret");

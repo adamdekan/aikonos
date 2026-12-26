@@ -3,6 +3,7 @@
 // users+groups store (PublishWorkflowDialog precedent); shareSkill is mocked.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 
 // discovery.js's underlying datasets — mocked so refresh() on open never hits
@@ -16,6 +17,9 @@ vi.mock("../api/skills.js", () => ({ shareSkill: vi.fn() }));
 
 import ShareSkillModal from "../components/ShareSkillModal.vue";
 import * as skillsApi from "../api/skills.js";
+import { inlineTeleports } from "./ui.js";
+
+inlineTeleports();
 
 const USERS = [
   { userId: "alice@example.com", displayName: "Alice Smith" },
@@ -24,10 +28,12 @@ const USERS = [
 
 const GROUPS = [{ groupId: "group:eng", displayName: "Engineering", memberCount: 5 }];
 
-function mountModal(props = {}) {
-  return mount(ShareSkillModal, {
+async function mountModal(props = {}) {
+  const w = mount(ShareSkillModal, {
     props: { skillName: "release-notes", visible: true, ...props },
   });
+  await nextTick();
+  return w;
 }
 
 describe("ShareSkillModal.vue", () => {
@@ -40,7 +46,7 @@ describe("ShareSkillModal.vue", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("lists users and groups from discovery on open", async () => {
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     const list = w.find("[data-testid='share-target-list']");
@@ -50,7 +56,7 @@ describe("ShareSkillModal.vue", () => {
   });
 
   it("filters the target list by displayName, case-insensitively", async () => {
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='share-search']").setValue("ALICE");
@@ -60,7 +66,7 @@ describe("ShareSkillModal.vue", () => {
 
   it("direct share: pick a user, confirm, and POST {user_id}", async () => {
     skillsApi.shareSkill.mockResolvedValue({ envelopeIds: ["env-1"], skippedUserIds: [] });
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='share-target-alice@example.com']").trigger("click");
@@ -76,7 +82,7 @@ describe("ShareSkillModal.vue", () => {
 
   it("group share: pick a group, confirm, POST {group_id}, and surface the skip report", async () => {
     skillsApi.shareSkill.mockResolvedValue({ envelopeIds: ["env-1", "env-2"], skippedUserIds: ["carol@example.com"] });
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='share-target-group:eng']").trigger("click");
@@ -91,7 +97,7 @@ describe("ShareSkillModal.vue", () => {
 
   it("group share with no skipped members shows no skip report", async () => {
     skillsApi.shareSkill.mockResolvedValue({ envelopeIds: ["env-1"], skippedUserIds: [] });
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='share-target-group:eng']").trigger("click");
@@ -102,11 +108,11 @@ describe("ShareSkillModal.vue", () => {
   });
 
   it("Back returns from confirm to the pick step without sending", async () => {
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='share-target-alice@example.com']").trigger("click");
-    await w.find(".btn-cancel").trigger("click"); // Back button in confirm step
+    await w.find("[data-testid='share-back-btn']").trigger("click");
     await flushPromises();
 
     expect(skillsApi.shareSkill).not.toHaveBeenCalled();
@@ -115,7 +121,7 @@ describe("ShareSkillModal.vue", () => {
 
   it("a send failure surfaces inline and does not close the modal", async () => {
     skillsApi.shareSkill.mockRejectedValue(new Error("recipient lacks the skill grant"));
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
     await w.find("[data-testid='share-target-alice@example.com']").trigger("click");
@@ -126,7 +132,7 @@ describe("ShareSkillModal.vue", () => {
   });
 
   it("resets state on every open (no stale pick survives)", async () => {
-    const w = mountModal({ visible: false });
+    const w = await mountModal({ visible: false });
     await flushPromises();
     await w.setProps({ visible: true });
     await flushPromises();
@@ -136,10 +142,10 @@ describe("ShareSkillModal.vue", () => {
   });
 
   it("emits close when Cancel is clicked on the pick step", async () => {
-    const w = mountModal();
+    const w = await mountModal();
     await flushPromises();
 
-    await w.find(".btn-cancel").trigger("click");
+    await w.find("[data-testid='share-cancel-btn']").trigger("click");
     expect(w.emitted("close")).toBeTruthy();
   });
 });

@@ -1,48 +1,39 @@
 <script setup>
-const props = defineProps({
+// UFormField for one control. `group` is for a field that holds several: a
+// UFormField would give each of them the same id.
+defineProps({
   label:    { type: String,  default: "" },
   error:    { type: String,  default: "" },
   required: { type: Boolean, default: false },
   hint:     { type: String,  default: "" },
+  group:    { type: Boolean, default: false },
 });
 </script>
 
 <template>
-  <div class="form-field">
-    <label v-if="label" class="field-label">
-      {{ label }}<span v-if="required" class="field-required" aria-hidden="true"> *</span>
-    </label>
-    <span v-if="hint" class="field-hint">{{ hint }}</span>
+  <div
+    v-if="group"
+    role="group"
+    :aria-label="label || undefined"
+    class="flex w-full flex-col gap-1.5 text-sm"
+  >
+    <div v-if="label" class="font-medium text-default">
+      {{ label }}<span v-if="required" class="text-error" aria-hidden="true"> *</span>
+    </div>
+    <p v-if="hint" class="text-muted">{{ hint }}</p>
     <slot />
-    <span v-if="error" class="field-error" role="alert">{{ error }}</span>
+    <p v-if="error" class="text-error" role="alert">{{ error }}</p>
   </div>
+  <UFormField
+    v-else
+    :label="label || undefined"
+    :required="required"
+    :description="hint || undefined"
+    :error="error || undefined"
+  >
+    <slot />
+    <template v-if="error" #error>
+      <span role="alert">{{ error }}</span>
+    </template>
+  </UFormField>
 </template>
-
-<style scoped>
-.form-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.field-label {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
-.field-error {
-  font-size: 0.78rem;
-  color: var(--danger);
-}
-
-.field-required {
-  color: var(--danger);
-  font-weight: 600;
-}
-
-.field-hint {
-  font-size: 0.75rem;
-  color: var(--text-faint);
-}
-</style>

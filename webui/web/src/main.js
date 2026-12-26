@@ -1,5 +1,7 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
+import ui from "@nuxt/ui/vue-plugin";
+import "./styles/main.css";
 import App from "./App.vue";
 import router from "./router.js";
 import { useThemeStore } from "./store/theme.js";
@@ -14,5 +16,6 @@ useThemeStore(pinia);
 // L-26: an expired, revoked or signed-out session takes its chat history along.
 onSessionEnd(() => useUserStore(pinia).clear());
 app.use(router);
+app.use(ui);
 app.directive("autoscroll", autoScrollbar);
 app.mount("#app");

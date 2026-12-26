@@ -2,6 +2,7 @@
 // Mirrors RunWorkflowModal's modal pattern: props {visible}, emits close/select.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 
 vi.mock("../api/workspace.js", () => ({
@@ -10,12 +11,17 @@ vi.mock("../api/workspace.js", () => ({
 
 import * as workspaceApi from "../api/workspace.js";
 import WorkspaceFolderPicker from "../components/WorkspaceFolderPicker.vue";
+import { inlineTeleports } from "./ui.js";
 
-function makePicker(props = {}) {
-  return mount(WorkspaceFolderPicker, {
+inlineTeleports();
+
+async function makePicker(props = {}) {
+  const w = mount(WorkspaceFolderPicker, {
     props: { visible: true, ...props },
     global: { plugins: [createPinia()] },
   });
+  await nextTick();
+  return w;
 }
 
 describe("WorkspaceFolderPicker.vue", () => {
@@ -24,8 +30,8 @@ describe("WorkspaceFolderPicker.vue", () => {
     vi.clearAllMocks();
   });
 
-  it("does not render when visible=false", () => {
-    const w = makePicker({ visible: false });
+  it("does not render when visible=false", async () => {
+    const w = await makePicker({ visible: false });
     expect(w.find(".picker-modal").exists()).toBe(false);
   });
 
@@ -36,7 +42,7 @@ describe("WorkspaceFolderPicker.vue", () => {
         { name: "Apps", path: "Apps" },
       ],
     });
-    const w = makePicker();
+    const w = await makePicker();
     await flushPromises();
 
     expect(workspaceApi.listOneDriveFolders).toHaveBeenCalledWith("");
@@ -50,7 +56,7 @@ describe("WorkspaceFolderPicker.vue", () => {
     workspaceApi.listOneDriveFolders.mockResolvedValueOnce({
       folders: [{ name: "Apps", path: "Apps" }],
     });
-    const w = makePicker();
+    const w = await makePicker();
     await flushPromises();
 
     workspaceApi.listOneDriveFolders.mockResolvedValueOnce({
@@ -67,7 +73,7 @@ describe("WorkspaceFolderPicker.vue", () => {
     workspaceApi.listOneDriveFolders.mockResolvedValueOnce({
       folders: [{ name: "Apps", path: "Apps" }],
     });
-    const w = makePicker();
+    const w = await makePicker();
     await flushPromises();
 
     workspaceApi.listOneDriveFolders.mockResolvedValueOnce({
@@ -90,7 +96,7 @@ describe("WorkspaceFolderPicker.vue", () => {
     workspaceApi.listOneDriveFolders.mockResolvedValueOnce({
       folders: [{ name: "Apps", path: "Apps" }],
     });
-    const w = makePicker();
+    const w = await makePicker();
     await flushPromises();
 
     workspaceApi.listOneDriveFolders.mockResolvedValueOnce({ folders: [] });
@@ -104,7 +110,7 @@ describe("WorkspaceFolderPicker.vue", () => {
 
   it("cancel emits close", async () => {
     workspaceApi.listOneDriveFolders.mockResolvedValue({ folders: [] });
-    const w = makePicker();
+    const w = await makePicker();
     await flushPromises();
 
     await w.find("[data-testid='picker-cancel-btn']").trigger("click");
@@ -113,12 +119,12 @@ describe("WorkspaceFolderPicker.vue", () => {
 
   it("Escape (document-level, focus outside the picker) emits close", async () => {
     workspaceApi.listOneDriveFolders.mockResolvedValue({ folders: [] });
-    const w = makePicker();
+    const w = await makePicker();
     await flushPromises();
 
     // Nothing inside the picker is focused — dispatch on document, as a real
     // Esc keypress would arrive, to prove the listener isn't backdrop-scoped.
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await flushPromises();
 
     expect(w.emitted("close")).toBeTruthy();
@@ -126,7 +132,7 @@ describe("WorkspaceFolderPicker.vue", () => {
 
   it("shows an ErrorBanner with a retry action on api failure", async () => {
     workspaceApi.listOneDriveFolders.mockRejectedValueOnce(new Error("boom"));
-    const w = makePicker();
+    const w = await makePicker();
     await flushPromises();
 
     const banner = w.find("[data-testid='error-banner']");

@@ -1,7 +1,8 @@
 <script setup>
 import { computed, markRaw } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import Icon from "../../components/Icon.vue";
+import PageShell from "../../components/ui/PageShell.vue";
+import TabNav from "../../components/ui/TabNav.vue";
 import GeneralSettings from "./GeneralSettings.vue";
 import OrgInstructions from "./OrgInstructions.vue";
 import Automation from "./Automation.vue";
@@ -57,67 +58,21 @@ function selectTab(key) {
 </script>
 
 <template>
-  <div class="settings-tabs">
-    <div class="tab-view">
-      <div class="view-header">
-        <Icon name="settings" class="view-icon" />
-        <h1>Settings</h1>
+  <PageShell title="Settings" icon="i-lucide-settings" tabbed>
+    <template #body>
+      <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <TabNav
+          vertical
+          label="Settings sections"
+          testid-prefix="settings-tab-"
+          :items="TABS"
+          :model-value="activeKey"
+          @update:model-value="selectTab"
+        />
+        <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <component :is="activeComponent" />
+        </div>
       </div>
-      <div class="tab-strip">
-        <button
-          v-for="t in TABS"
-          :key="t.key"
-          :data-testid="'settings-tab-' + t.key"
-          :class="['tab-btn', { active: t.key === activeKey }]"
-          @click="selectTab(t.key)"
-        >{{ t.label }}</button>
-      </div>
-    </div>
-    <component :is="activeComponent" />
-  </div>
+    </template>
+  </PageShell>
 </template>
-
-<style scoped>
-.settings-tabs {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-.tab-view {
-  padding: 24px 2rem 0;
-  flex-shrink: 0;
-}
-
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.tab-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  border-bottom: 1px solid var(--border);
-}
-
-.tab-btn {
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 14px;
-  padding: 8px 16px;
-  margin-bottom: -1px;
-  transition: color 0.12s, border-color 0.12s;
-}
-
-.tab-btn:hover { color: var(--text); }
-
-.tab-btn.active {
-  color: var(--text);
-  border-bottom-color: var(--accent-text);
-  font-weight: 600;
-}
-</style>

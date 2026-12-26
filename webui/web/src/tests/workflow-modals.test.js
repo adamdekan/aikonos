@@ -9,6 +9,7 @@
 //   - Fork: submit calls forkWorkflow with the new name.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
@@ -34,6 +35,9 @@ import * as delegApi from "../api/delegation.js";
 import PublishWorkflowDialog from "../components/PublishWorkflowDialog.vue";
 import VersionSwitcherModal from "../components/VersionSwitcherModal.vue";
 import ForkWorkflowModal from "../components/ForkWorkflowModal.vue";
+import { inlineTeleports } from "./ui.js";
+
+inlineTeleports();
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -65,12 +69,14 @@ const WF_NON_OWNER = { lineageId: "l1", name: "my-workflow", version: 1, isOwner
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function mountWith(Component, props = {}) {
+async function mountWith(Component, props = {}) {
   setActivePinia(createPinia());
-  return mount(Component, {
+  const w = mount(Component, {
     props,
     global: { stubs: { Icon: { template: "<span />" } } },
   });
+  await nextTick();
+  return w;
 }
 
 // ── PublishWorkflowDialog ─────────────────────────────────────────────────────
@@ -82,7 +88,7 @@ describe("PublishWorkflowDialog", () => {
     delegApi.listDelegatableUsers.mockResolvedValue({ groups: GROUPS });
     wfApi.publishWorkflow.mockResolvedValue({ visibilityKind: "shared", groups: ["g1"] });
 
-    const w = mountWith(PublishWorkflowDialog, { workflow: WF, visible: true });
+    const w = await mountWith(PublishWorkflowDialog, { workflow: WF, visible: true });
     await flushPromises();
 
     expect(w.find("[data-testid='group-list']").exists()).toBe(true);
@@ -94,7 +100,7 @@ describe("PublishWorkflowDialog", () => {
     delegApi.listDelegatableUsers.mockResolvedValue({ groups: GROUPS });
     wfApi.publishWorkflow.mockResolvedValue({ visibilityKind: "shared", groups: ["g1"] });
 
-    const w = mountWith(PublishWorkflowDialog, { workflow: WF, visible: true });
+    const w = await mountWith(PublishWorkflowDialog, { workflow: WF, visible: true });
     await flushPromises();
 
     // Trigger toggleGroup by clicking the row's toggle switch.
@@ -114,7 +120,7 @@ describe("PublishWorkflowDialog", () => {
     delegApi.listDelegatableUsers.mockResolvedValue({ groups: GROUPS });
     wfApi.publishWorkflow.mockRejectedValue(new Error("run and rate it successfully first"));
 
-    const w = mountWith(PublishWorkflowDialog, { workflow: WF, visible: true });
+    const w = await mountWith(PublishWorkflowDialog, { workflow: WF, visible: true });
     await flushPromises();
 
     // Select a group so submit is enabled.
@@ -137,7 +143,7 @@ describe("VersionSwitcherModal", () => {
   it("renders versions from listVersions", async () => {
     wfApi.listVersions.mockResolvedValue({ versions: VERSIONS });
 
-    const w = mountWith(VersionSwitcherModal, { workflow: WF, visible: true });
+    const w = await mountWith(VersionSwitcherModal, { workflow: WF, visible: true });
     await flushPromises();
 
     const items = w.findAll("[data-testid='version-item']");
@@ -151,7 +157,7 @@ describe("VersionSwitcherModal", () => {
     wfApi.pinVersion.mockResolvedValue({ ok: true });
 
     // workflow.version = 2, so version 1 should show the Pin button.
-    const w = mountWith(VersionSwitcherModal, { workflow: WF, visible: true });
+    const w = await mountWith(VersionSwitcherModal, { workflow: WF, visible: true });
     await flushPromises();
 
     const pinBtn = w.find("[data-testid='btn-pin-1']");
@@ -166,7 +172,7 @@ describe("VersionSwitcherModal", () => {
     wfApi.listVersions.mockResolvedValue({ versions: VERSIONS });
     wfApi.clearPin.mockResolvedValue({ ok: true });
 
-    const w = mountWith(VersionSwitcherModal, { workflow: WF, visible: true });
+    const w = await mountWith(VersionSwitcherModal, { workflow: WF, visible: true });
     await flushPromises();
 
     await w.find("[data-testid='btn-clear-pin']").trigger("click");
@@ -184,7 +190,7 @@ describe("VersionSwitcherModal — CP22 approve/reject", () => {
   it("proposed version renders Approve and Reject buttons for owner", async () => {
     wfApi.listVersions.mockResolvedValue({ versions: VERSIONS_WITH_PROPOSED });
 
-    const w = mountWith(VersionSwitcherModal, { workflow: WF_OWNER, visible: true });
+    const w = await mountWith(VersionSwitcherModal, { workflow: WF_OWNER, visible: true });
     await flushPromises();
 
     expect(w.find("[data-testid='btn-approve-2']").exists()).toBe(true);
@@ -196,7 +202,7 @@ describe("VersionSwitcherModal — CP22 approve/reject", () => {
     wfApi.listVersions.mockResolvedValue({ versions: VERSIONS_WITH_PROPOSED });
     wfApi.decideVersion.mockResolvedValue({ approvalState: "approved" });
 
-    const w = mountWith(VersionSwitcherModal, { workflow: WF_OWNER, visible: true });
+    const w = await mountWith(VersionSwitcherModal, { workflow: WF_OWNER, visible: true });
     await flushPromises();
 
     const callsBeforeDecide = wfApi.listVersions.mock.calls.length;
@@ -227,7 +233,7 @@ describe("VersionSwitcherModal — CP22 approve/reject", () => {
       ] });
     wfApi.decideVersion.mockResolvedValue({ approvalState: "rejected" });
 
-    const w = mountWith(VersionSwitcherModal, { workflow: WF_OWNER, visible: true });
+    const w = await mountWith(VersionSwitcherModal, { workflow: WF_OWNER, visible: true });
     await flushPromises();
 
     await w.find("[data-testid='btn-reject-2']").trigger("click");
@@ -243,7 +249,7 @@ describe("VersionSwitcherModal — CP22 approve/reject", () => {
   it("non-owner sees no Approve/Reject buttons on proposed version", async () => {
     wfApi.listVersions.mockResolvedValue({ versions: VERSIONS_WITH_PROPOSED });
 
-    const w = mountWith(VersionSwitcherModal, { workflow: WF_NON_OWNER, visible: true });
+    const w = await mountWith(VersionSwitcherModal, { workflow: WF_NON_OWNER, visible: true });
     await flushPromises();
 
     expect(w.find("[data-testid='btn-approve-2']").exists()).toBe(false);
@@ -253,7 +259,7 @@ describe("VersionSwitcherModal — CP22 approve/reject", () => {
   it("non-proposed versions show no Approve/Reject buttons", async () => {
     wfApi.listVersions.mockResolvedValue({ versions: VERSIONS });
 
-    const w = mountWith(VersionSwitcherModal, { workflow: WF_OWNER, visible: true });
+    const w = await mountWith(VersionSwitcherModal, { workflow: WF_OWNER, visible: true });
     await flushPromises();
 
     expect(w.find("[data-testid='btn-approve-2']").exists()).toBe(false);
@@ -271,7 +277,7 @@ describe("ForkWorkflowModal", () => {
   it("submit calls forkWorkflow with the new name", async () => {
     wfApi.forkWorkflow.mockResolvedValue({ lineageId: "l2" });
 
-    const w = mountWith(ForkWorkflowModal, { workflow: WF, visible: true });
+    const w = await mountWith(ForkWorkflowModal, { workflow: WF, visible: true });
     await flushPromises();
 
     const nameInput = w.find("[data-testid='input-fork-name']");
@@ -284,7 +290,7 @@ describe("ForkWorkflowModal", () => {
   });
 
   it("pre-fills name with 'Fork of <original>'", async () => {
-    const w = mountWith(ForkWorkflowModal, { workflow: WF, visible: true });
+    const w = await mountWith(ForkWorkflowModal, { workflow: WF, visible: true });
     await flushPromises();
 
     const nameInput = w.find("[data-testid='input-fork-name']");
@@ -294,7 +300,7 @@ describe("ForkWorkflowModal", () => {
   it("surfaces error when forkWorkflow rejects", async () => {
     wfApi.forkWorkflow.mockRejectedValue(new Error("fork failed"));
 
-    const w = mountWith(ForkWorkflowModal, { workflow: WF, visible: true });
+    const w = await mountWith(ForkWorkflowModal, { workflow: WF, visible: true });
     await flushPromises();
 
     await w.find("[data-testid='btn-fork']").trigger("click");

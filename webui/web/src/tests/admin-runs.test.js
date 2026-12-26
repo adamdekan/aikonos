@@ -73,7 +73,7 @@ describe("Runs.vue", () => {
     expect(w.findAll("[data-testid='run-row']").length).toBe(1);
     expect(w.text()).toContain("alice@example.com");
     // ui-set: DataTable renders the table
-    expect(w.find(".dt-table").exists()).toBe(true);
+    expect(w.find("table").exists()).toBe(true);
   });
 
   it("flags an expired delegation on the row (AG-17)", async () => {

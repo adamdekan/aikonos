@@ -102,52 +102,21 @@ function fmtTokens(n) {
 </script>
 
 <template>
-  <div v-if="show" class="session-usage" data-testid="session-usage">
-    <span v-if="billedNothing" class="su-item" data-testid="session-usage-free">
-      <span class="su-label">No model calls — no LLM cost</span>
-    </span>
+  <div v-if="show" class="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-muted" data-testid="session-usage">
+    <span v-if="billedNothing" data-testid="session-usage-free">No model calls — no LLM cost</span>
     <template v-else>
-    <span class="su-item" :title="modelTitle">
-      <span class="su-label">Model</span>
-      <span class="su-value">{{ modelLabel }}</span>
-    </span>
-    <span class="su-item">
-      <span class="su-label">Tokens In</span>
-      <span class="su-value">{{ fmtTokens(usage.tokensIn) }}</span>
-    </span>
-    <span class="su-item">
-      <span class="su-label">Tokens Out</span>
-      <span class="su-value">{{ fmtTokens(usage.tokensOut) }}</span>
-    </span>
-    <span class="su-item">
-      <span class="su-label">Price</span>
-      <span class="su-value">{{ fmtAmountPrecise(usage.costMicros) }}</span>
-    </span>
+      <span :title="modelTitle"
+        >Model <span class="text-default">{{ modelLabel }}</span></span
+      >
+      <span
+        >Tokens In <span class="text-default tabular-nums">{{ fmtTokens(usage.tokensIn) }}</span></span
+      >
+      <span
+        >Tokens Out <span class="text-default tabular-nums">{{ fmtTokens(usage.tokensOut) }}</span></span
+      >
+      <span
+        >Price <span class="text-default tabular-nums">{{ fmtAmountPrecise(usage.costMicros) }}</span></span
+      >
     </template>
   </div>
 </template>
-
-<style scoped>
-.session-usage {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  padding: 0 2px 6px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--text-muted);
-}
-
-.su-item {
-  display: inline-flex;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.su-label { opacity: 0.75; }
-
-.su-value {
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-</style>

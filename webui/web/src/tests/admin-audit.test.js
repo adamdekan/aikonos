@@ -9,6 +9,7 @@ import { nextTick } from "vue";
 
 import Audit from "../views/admin/Audit.vue";
 import { toJson, toCsv, csvEscape } from "../views/admin/auditExport.js";
+import { choose } from "./ui.js";
 
 // ── Minimal fake EventSource ─────────────────────────────────────────────────
 class FakeEventSource {
@@ -363,14 +364,14 @@ describe("Audit.vue", () => {
     // Select tenant-alpha
     const sel = w.find("[data-testid='tenant-filter']");
     expect(sel.exists()).toBe(true);
-    await sel.setValue("tenant-alpha");
+    await choose(sel, "tenant-alpha");
     await nextTick();
     expect(w.findAll("[data-testid='audit-row']").length).toBe(1);
     expect(w.text()).toContain("alice@example.com");
     expect(w.text()).not.toContain("bob@example.com");
 
     // Reset to All tenants
-    await sel.setValue("");
+    await choose(sel, "");
     await nextTick();
     expect(w.findAll("[data-testid='audit-row']").length).toBe(2);
   });
@@ -403,13 +404,13 @@ describe("Audit.vue", () => {
     expect(urls.at(-1)).toBe("/audit/stream");
 
     const sel = w.find("[data-testid='tenant-filter']");
-    await sel.setValue("tenant-alpha");
+    await choose(sel, "tenant-alpha");
     await nextTick();
     await flushPromises();
 
     expect(urls.at(-1)).toBe("/audit/stream?tenant=tenant-alpha");
 
-    await sel.setValue("");
+    await choose(sel, "");
     await nextTick();
     await flushPromises();
 
@@ -451,7 +452,7 @@ describe("Audit.vue", () => {
 
     // Before the probe resolves, a tenant-filter change reconnects.
     const sel = w.find("[data-testid='tenant-filter']");
-    await sel.setValue("tenant-alpha");
+    await choose(sel, "tenant-alpha");
     await nextTick();
     feses[1].open();
     await nextTick();
@@ -552,12 +553,12 @@ describe("Audit.vue", () => {
     expect(first.find("[data-testid='audit-delegated-by']").text()).toBe("bob@example.com");
     expect(first.find("[data-testid='audit-client']").text()).toBe("key-1");
 
-    await w.find("[data-testid='audit-agent-filter']").setValue("agent-2");
+    await choose(w.find("[data-testid='audit-agent-filter']"), "agent-2");
     expect(w.findAll("[data-testid='audit-row']").length).toBe(1);
     expect(w.find("[data-testid='audit-subject']").text()).toBe("carol@example.com");
 
-    await w.find("[data-testid='audit-agent-filter']").setValue("");
-    await w.find("[data-testid='audit-subject-filter']").setValue("alice@example.com");
+    await choose(w.find("[data-testid='audit-agent-filter']"), "");
+    await choose(w.find("[data-testid='audit-subject-filter']"), "alice@example.com");
     expect(w.findAll("[data-testid='audit-row']").length).toBe(1);
     expect(w.find("[data-testid='audit-agent']").text()).toContain("agent-1");
   });

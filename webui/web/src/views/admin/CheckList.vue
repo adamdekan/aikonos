@@ -1,7 +1,6 @@
 <script setup>
 import { ref, computed } from "vue";
 import { autoScrollbar } from "../../lib/autoScrollbar.js";
-import ToggleSwitch from "../../components/ui/ToggleSwitch.vue";
 
 const vAutoscroll = autoScrollbar;
 
@@ -46,116 +45,34 @@ function selectNone() {
 </script>
 
 <template>
-  <div class="checklist">
-    <div v-if="showSearch" class="checklist-toolbar">
-      <input
-        v-model="query"
-        class="checklist-search"
-        placeholder="Filter…"
-        type="search"
-      />
-      <div class="checklist-actions">
-        <button type="button" class="link-btn" @click="selectAll">All</button>
-        <span class="sep">/</span>
-        <button type="button" class="link-btn" @click="selectNone">None</button>
+  <div class="flex w-full flex-col gap-2">
+    <div v-if="showSearch" class="flex items-center gap-2">
+      <UInput v-model="query" class="w-full sm:w-64" placeholder="Filter…" type="search" />
+      <div class="flex items-center gap-1">
+        <UButton color="neutral" variant="ghost" size="sm" type="button" @click="selectAll">All</UButton>
+        <span class="text-dimmed">/</span>
+        <UButton color="neutral" variant="ghost" size="sm" type="button" @click="selectNone">
+          None
+        </UButton>
       </div>
     </div>
-
-    <div class="checklist-count" v-if="selectedCount > 0">
-      {{ selectedCount }} selected
-    </div>
-
-    <div v-if="items.length === 0" class="checklist-empty muted">{{ emptyText }}</div>
-    <div v-else class="checklist-list scroll-min" v-autoscroll>
-      <label
+    <div class="text-xs text-muted" v-if="selectedCount > 0">{{ selectedCount }} selected</div>
+    <div v-if="items.length === 0" class="text-sm text-muted">{{ emptyText }}</div>
+    <div
+      v-else
+      class="flex max-h-52 flex-col gap-2 overflow-y-auto rounded-md border border-default p-3 scroll-min"
+      v-autoscroll
+    >
+      <USwitch
         v-for="item in filtered"
         :key="item.id"
-        class="checkbox-item"
-      >
-        <ToggleSwitch
-          :model-value="isChecked(item.id)"
-          :data-testid="testidPrefix + item.id"
-          :aria-label="item.label"
-          @update:model-value="emit('toggle', item.id)"
-        />
-        {{ item.label }}
-      </label>
-      <span v-if="filtered.length === 0 && query" class="muted">No matches.</span>
+        :label="item.label"
+        :model-value="isChecked(item.id)"
+        :data-testid="testidPrefix + item.id"
+        :aria-label="item.label"
+        @update:model-value="emit('toggle', item.id)"
+      />
+      <span v-if="filtered.length === 0 && query" class="text-muted">No matches.</span>
     </div>
   </div>
 </template>
-
-<style scoped>
-.checklist {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.checklist-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.checklist-search {
-  flex: 1;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 5px 9px;
-  font-size: 12px;
-}
-
-.checklist-actions {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 12px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.link-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  color: var(--accent-text);
-  font-size: 12px;
-}
-.link-btn:hover { text-decoration: underline; }
-
-.sep { color: var(--text-faint); }
-
-.checklist-count {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.checklist-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  max-height: 180px;
-  overflow-y: auto;
-  padding-right: var(--space-1);
-}
-
-.checklist-empty {
-  font-size: 13px;
-}
-
-.checkbox-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 13px;
-  color: var(--text);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.muted { color: var(--text-muted); font-size: 13px; }
-</style>

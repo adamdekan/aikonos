@@ -15,6 +15,7 @@ vi.mock("../api/client.js", () => ({
 
 import PolicySimulator from "../views/admin/PolicySimulator.vue";
 import * as client from "../api/client.js";
+import { choose } from "./ui.js";
 
 const MOCK_RESPONSE = {
   outcome: "DENY",
@@ -70,7 +71,7 @@ describe("PolicySimulator.vue", () => {
 
     await w.find("[data-testid='subject-user-id']").setValue("alice@example.com");
     await w.find("[data-testid='tool-id']").setValue("web.fetch");
-    await w.find("[data-testid='effect-class']").setValue("READ_ONLY");
+    await choose(w.find("[data-testid='effect-class']"), "READ_ONLY");
     await w.find("[data-testid='host']").setValue("evil.example.com");
     await w.find("[data-testid='simulate-btn']").trigger("click");
     await flushPromises();
@@ -129,7 +130,7 @@ describe("PolicySimulator.vue", () => {
 
     await w.find("[data-testid='subject-user-id']").setValue("bob@example.com");
     await w.find("[data-testid='tool-id']").setValue("doc.write");
-    await w.find("[data-testid='effect-class']").setValue("WRITE_LOCAL");
+    await choose(w.find("[data-testid='effect-class']"), "WRITE_LOCAL");
     await w.find("[data-testid='simulate-btn']").trigger("click");
     await flushPromises();
 

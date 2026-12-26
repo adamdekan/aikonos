@@ -31,6 +31,9 @@ vi.mock("../api/files.js", () => ({
 }));
 
 import * as workspaceApi from "../api/workspace.js";
+import { inlineTeleports } from "./ui.js";
+
+inlineTeleports();
 
 function mountComposer(props = {}) {
   return mount(Composer, {
@@ -91,7 +94,7 @@ describe("Composer.vue — working-folder control", () => {
     seedWorkspace({ backend: "local" });
     const w = mountComposer();
     expect(w.find("[data-testid='workspace-control']").exists()).toBe(true);
-    expect(w.find("[data-testid='workspace-control-btn']").text()).toBe("Working folder: Local ▾");
+    expect(w.find("[data-testid='workspace-control-btn']").text()).toBe("Working folder: Local");
   });
 
   it("shows the OneDrive path when backend is onedrive", () => {
@@ -124,14 +127,15 @@ describe("Composer.vue — working-folder control", () => {
     const w = mountComposer();
 
     await w.find("[data-testid='workspace-control-btn']").trigger("click");
-    expect(w.find("[data-testid='workspace-menu']").exists()).toBe(true);
+    await flushPromises();
+    expect(w.find("[data-testid='workspace-menu-local']").exists()).toBe(true);
 
-    // Dispatch a real document click outside the composer entirely — proves
+    // Dispatch a real document press outside the composer entirely — proves
     // the listener isn't scoped to (and doesn't rely on) the component tree.
-    document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await flushPromises();
 
-    expect(w.find("[data-testid='workspace-menu']").exists()).toBe(false);
+    expect(w.find("[data-testid='workspace-menu-local']").exists()).toBe(false);
   });
 
   it("'OneDrive folder…' opens the folder picker", async () => {

@@ -52,7 +52,12 @@ export const useThemeStore = defineStore("theme", () => {
 
   function apply() {
     if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-theme", appliedTheme());
+      const theme = appliedTheme();
+      const root = document.documentElement;
+      root.setAttribute("data-theme", theme);
+      // Nuxt UI's dark variant keys on the class, the tokens on data-theme.
+      root.classList.toggle("dark", theme === "dark");
+      root.classList.toggle("light", theme === "light");
     }
   }
 

@@ -1,7 +1,9 @@
 <script setup>
+import SelectField from "./ui/SelectField.vue";
 import { ref, computed, watch } from "vue";
 import { useRouter } from "vue-router";
-import Icon from "./Icon.vue";
+import Modal from "./ui/Modal.vue";
+import FormField from "./ui/FormField.vue";
 import { runWorkflow, runWorkflowStream, rateWorkflow } from "../api/workflows.js";
 import { writeSession } from "../api/sessions.js";
 import { uuid } from "../lib/uuid.js";
@@ -318,604 +320,236 @@ function close() {
 </script>
 
 <template>
-  <div v-if="visible && workflow" class="run-backdrop">
-    <div class="run-modal" role="dialog" aria-modal="true" aria-labelledby="run-modal-title">
-
-      <header class="run-header">
-        <Icon name="play-circle" :size="16" />
-        <span id="run-modal-title" class="run-name">{{ workflow.name }}</span>
-        <button class="run-close" aria-label="Close" @click="close">
-          <Icon name="close" :size="14" />
-        </button>
-      </header>
-
-      <hr class="run-divider" />
-
-      <!-- Input form + preview — only shown before a run completes -->
-      <template v-if="!runResult">
-        <!-- Live per-step progress while the streamed run is in flight -->
-        <section v-if="running" class="run-progress" data-testid="run-progress">
-          <h3 class="preview-label">Running…</h3>
-          <ul v-if="liveSteps.length > 0" class="step-list">
-            <li
-              v-for="(s, i) in liveSteps"
-              :key="i"
-              class="step-item"
-              :class="{ 'step-ok': s.status === 'done', 'step-denied': s.status === 'failed' }"
-              data-testid="live-step"
-            >
-              <span class="step-index">{{ i + 1 }}</span>
-              <span class="step-skill">{{ s.skill }}</span>
-              <Icon v-if="s.status === 'done'" name="check" :size="12" />
-              <Icon v-else-if="s.status === 'failed'" name="close" :size="12" />
-              <Icon v-else name="spinner" :size="12" class="spin" />
-              <span v-if="s.status === 'failed' && s.denyReason" class="step-deny-reason">{{ s.denyReason }}</span>
-            </li>
-          </ul>
-          <p v-else class="no-inputs">Executing…</p>
-        </section>
-
+  <Modal class="run-modal" :open="visible && !!workflow" :title="workflow?.name ?? ''" @close="close">
+    <!-- Input form + preview — only shown before a run completes -->
+    <template v-if="workflow && !runResult">
+      <!-- Live per-step progress while the streamed run is in flight -->
+      <section v-if="running" class="flex flex-col gap-2" data-testid="run-progress">
+        <h3 class="text-sm font-semibold">Running…</h3>
+        <ol
+          v-if="liveSteps.length > 0"
+          class="flex flex-col divide-y divide-default rounded-lg border border-default"
+        >
+          <li
+            v-for="(s, i) in liveSteps"
+            :key="i"
+            :class="[
+              'flex flex-wrap items-center gap-2 px-3 py-2 text-sm',
+              { 'step-ok': s.status === 'done', 'step-denied': s.status === 'failed' },
+            ]"
+            data-testid="live-step"
+          >
+            <span class="w-5 text-muted tabular-nums">{{ i + 1 }}</span>
+            <span class="font-mono text-xs">{{ s.skill }}</span>
+            <UIcon
+              v-if="s.status === 'done'"
+              name="i-lucide-check"
+              class="ms-auto size-4 text-success"
+            />
+            <UIcon
+              v-else-if="s.status === 'failed'"
+              name="i-lucide-x"
+              class="ms-auto size-4 text-error"
+            />
+            <UIcon
+              v-else
+              name="i-lucide-loader-circle"
+              class="ms-auto size-4 animate-spin text-muted"
+            />
+            <span v-if="s.status === 'failed' && s.denyReason" class="w-full text-xs text-error">{{
+              s.denyReason
+            }}</span>
+          </li>
+        </ol>
+        <p v-else class="text-sm text-muted">Executing…</p>
+      </section>
+      <template v-else>
         <!-- Preview: steps and required skills from the definition -->
-        <section v-if="!running" class="run-preview" data-testid="run-preview">
+        <section class="flex flex-col gap-4" data-testid="run-preview">
           <div
             v-if="(workflow.definition?.steps ?? []).length > 0"
-            class="preview-block"
+            class="flex flex-col gap-2"
             data-testid="preview-steps"
           >
-            <h3 class="preview-label">Steps</h3>
-            <ol class="preview-list">
+            <h3 class="text-sm font-semibold">Steps</h3>
+            <ol class="flex flex-col divide-y divide-default rounded-lg border border-default">
               <li
-                v-for="(step, i) in (workflow.definition?.steps ?? [])"
+                v-for="(step, i) in workflow.definition.steps"
                 :key="i"
-                class="preview-item"
+                class="flex items-center gap-2 px-3 py-1.5 text-sm"
               >
-                <span class="preview-skill">{{ step.skill }}</span>
+                <span class="w-5 text-muted tabular-nums">{{ i + 1 }}</span>
+                <span class="font-mono text-xs">{{ step.skill }}</span>
               </li>
             </ol>
           </div>
           <div
             v-if="(workflow.definition?.requires ?? []).length > 0"
-            class="preview-block"
+            class="flex flex-col gap-2"
             data-testid="preview-requires"
           >
-            <h3 class="preview-label">Requires</h3>
-            <ul class="preview-list preview-list--flat">
-              <li
-                v-for="req in (workflow.definition?.requires ?? [])"
-                :key="req"
-                class="preview-item"
-              >
-                <span class="preview-skill">{{ req }}</span>
-              </li>
-            </ul>
+            <h3 class="text-sm font-semibold">Requires</h3>
+            <div class="flex flex-wrap gap-1.5">
+              <UBadge v-for="req in workflow.definition.requires" :key="req" class="font-mono">
+                {{ req }}
+              </UBadge>
+            </div>
           </div>
         </section>
-
-        <hr v-if="!running && ((workflow.definition?.steps ?? []).length > 0 || (workflow.definition?.requires ?? []).length > 0)" class="run-divider" />
-
-        <section v-if="!running" class="run-inputs" data-testid="run-inputs">
+        <section class="flex flex-col gap-3" data-testid="run-inputs">
           <template v-if="(workflow.definition?.inputs ?? []).length > 0">
-            <div
-              v-for="inp in (workflow.definition?.inputs ?? [])"
-              :key="inp.name"
-              class="input-row"
-            >
-              <label :for="`run-input-${inp.name}`" class="input-label">
-                {{ inp.name }}<span v-if="isRequired(inp)" class="req-marker" aria-hidden="true"> *</span>
-              </label>
-              <input
+            <template v-for="inp in workflow.definition.inputs" :key="inp.name">
+              <UCheckbox
                 v-if="widgetFor(inp) === 'boolean'"
-                :id="`run-input-${inp.name}`"
                 v-model="inputValues[inp.name]"
-                type="checkbox"
+                :label="inp.name"
                 :data-testid="`input-${inp.name}`"
               />
-              <select
-                v-else-if="widgetFor(inp) === 'enum'"
-                :id="`run-input-${inp.name}`"
-                v-model="inputValues[inp.name]"
-                class="input-field"
-                :data-testid="`input-${inp.name}`"
-              >
-                <option v-for="opt in inp.schema.enum" :key="opt" :value="opt">{{ opt }}</option>
-              </select>
-              <input
-                v-else-if="widgetFor(inp) === 'number'"
-                :id="`run-input-${inp.name}`"
-                v-model.number="inputValues[inp.name]"
-                class="input-field"
-                type="number"
-                :placeholder="inp.default ?? ''"
-                :data-testid="`input-${inp.name}`"
-              />
-              <input
-                v-else
-                :id="`run-input-${inp.name}`"
-                v-model="inputValues[inp.name]"
-                class="input-field"
-                type="text"
-                :placeholder="inp.default ?? ''"
-                :data-testid="`input-${inp.name}`"
-              />
-            </div>
+              <UFormField v-else>
+                <template #label>
+                  {{ inp.name
+                  }}<span v-if="isRequired(inp)" class="req-marker text-error" aria-hidden="true"> *</span>
+                </template>
+                <SelectField
+                  v-if="widgetFor(inp) === 'enum'"
+                  v-model="inputValues[inp.name]"
+                  :data-testid="`input-${inp.name}`"
+                  :items="inp.schema.enum.map((opt) => ({ label: String(opt), value: opt }))"
+                  class="w-full"
+                />
+                <UInput
+                  v-else-if="widgetFor(inp) === 'number'"
+                  v-model.number="inputValues[inp.name]"
+                  class="w-full"
+                  type="number"
+                  :placeholder="String(inp.default ?? '')"
+                  :data-testid="`input-${inp.name}`"
+                />
+                <UInput
+                  v-else
+                  v-model="inputValues[inp.name]"
+                  class="w-full"
+                  :placeholder="String(inp.default ?? '')"
+                  :data-testid="`input-${inp.name}`"
+                />
+              </UFormField>
+            </template>
           </template>
-          <p v-else class="no-inputs">No inputs required.</p>
+          <p v-else class="text-sm text-muted">No inputs required.</p>
         </section>
-
-        <p v-if="runError" class="run-error" role="alert" data-testid="run-error">{{ runError }}</p>
-
-        <footer class="run-footer">
-          <button class="btn-cancel" :disabled="running" @click="close">Cancel</button>
-          <button
-            class="btn-run"
-            :disabled="running || !canRun"
-            :aria-busy="running"
-            data-testid="btn-run"
-            @click="submit"
-          >
-            <Icon v-if="running" name="spinner" :size="14" class="spin" />
-            <Icon v-else name="play-circle" :size="14" />
-            {{ running ? "Running…" : "Run" }}
-          </button>
-        </footer>
       </template>
-
-      <!-- Run result -->
-      <template v-else>
-        <section class="run-result" data-testid="run-result">
-          <div
-            class="result-status"
-            :class="runResult.ok ? 'result-ok' : 'result-failed'"
-            data-testid="result-status"
-          >
-            <Icon :name="runResult.ok ? 'check' : 'close'" :size="14" />
-            {{ runResult.ok ? "Completed" : "Failed" }}
-          </div>
-
-          <p v-if="runResult.error" class="result-error" data-testid="result-error">
-            {{ runResult.error }}
+      <p v-if="runError" class="text-sm text-error" role="alert" data-testid="run-error">{{ runError }}</p>
+    </template>
+    <!-- Run result -->
+    <template v-else-if="runResult">
+      <section class="flex flex-col gap-3" data-testid="run-result">
+        <UBadge
+          size="md"
+          class="self-start"
+          :color="runResult.ok ? 'success' : 'error'"
+          :icon="runResult.ok ? 'i-lucide-check' : 'i-lucide-x'"
+          data-testid="result-status"
+        >
+          {{ runResult.ok ? "Completed" : "Failed" }}
+        </UBadge>
+        <p v-if="runResult.error" class="text-sm text-error" data-testid="result-error">
+          {{ runResult.error }}
+        </p>
+        <!-- Per-step outcomes -->
+        <template v-if="runResult.result">
+          <p v-if="runResult.result.halted" class="text-sm text-warning" data-testid="result-halted">
+            Halted at step {{ runResult.result.haltedAtStep + 1 }}: {{ runResult.result.haltReason }}
           </p>
-
-          <!-- Per-step outcomes -->
-          <template v-if="runResult.result">
-            <div v-if="runResult.result.halted" class="result-halted" data-testid="result-halted">
-              Halted at step {{ runResult.result.haltedAtStep + 1 }}:
-              {{ runResult.result.haltReason }}
-            </div>
-            <ul v-if="(runResult.result.steps ?? []).length > 0" class="step-list">
-              <li
-                v-for="(step, i) in runResult.result.steps"
-                :key="i"
-                class="step-item"
-                :class="step.allowed ? 'step-ok' : 'step-denied'"
-                data-testid="step-item"
-              >
-                <span class="step-index">{{ i + 1 }}</span>
-                <span class="step-skill">{{ step.skill ?? step.toolName ?? "" }}</span>
-                <span v-if="!step.allowed" class="step-deny-reason">{{ step.denyReason }}</span>
-              </li>
-            </ul>
-          </template>
-        </section>
-
-        <!-- Rating — shown after run; hidden once rated -->
-        <section v-if="!ratingDone" class="rating-section" data-testid="rating-section">
-          <p class="rating-label">How did it go?</p>
-          <div class="rating-buttons">
-            <button
-              class="btn-rate"
-              :class="{ 'btn-rate--selected': rating === 'RATING_SUCCESS' }"
-              data-testid="btn-rate-success"
-              @click="rating = 'RATING_SUCCESS'"
+          <ol
+            v-if="(runResult.result.steps ?? []).length > 0"
+            class="flex flex-col divide-y divide-default rounded-lg border border-default"
+          >
+            <li
+              v-for="(step, i) in runResult.result.steps"
+              :key="i"
+              :class="[
+                'flex flex-wrap items-center gap-2 px-3 py-2 text-sm',
+                step.allowed ? 'step-ok' : 'step-denied',
+              ]"
+              data-testid="step-item"
             >
-              <Icon name="check" :size="14" /> Good
-            </button>
-            <button
-              class="btn-rate"
-              :class="{ 'btn-rate--selected': rating === 'RATING_BAD' }"
-              data-testid="btn-rate-bad"
-              @click="rating = 'RATING_BAD'"
-            >
-              <Icon name="close" :size="14" /> Bad
-            </button>
-          </div>
-          <textarea
-            v-if="rating"
-            v-model="ratingNote"
-            class="rating-note"
-            placeholder="Optional note…"
-            rows="2"
-            data-testid="rating-note"
+              <span class="w-5 text-muted tabular-nums">{{ i + 1 }}</span>
+              <span class="font-mono text-xs">{{ step.skill ?? step.toolName ?? "" }}</span>
+              <UIcon
+                :name="step.allowed ? 'i-lucide-check' : 'i-lucide-x'"
+                :class="['ms-auto size-4', step.allowed ? 'text-success' : 'text-error']"
+              />
+              <span v-if="!step.allowed" class="w-full text-xs text-error">{{ step.denyReason }}</span>
+            </li>
+          </ol>
+        </template>
+      </section>
+      <!-- Rating — shown after run; hidden once rated -->
+      <section v-if="!ratingDone" class="flex flex-col gap-2" data-testid="rating-section">
+        <p class="text-sm font-semibold">How did it go?</p>
+        <div class="flex gap-2">
+          <UButton
+            icon="i-lucide-thumbs-up"
+            label="Good"
+            :color="rating === 'RATING_SUCCESS' ? 'primary' : 'neutral'"
+            :variant="rating === 'RATING_SUCCESS' ? 'solid' : 'outline'"
+            :aria-pressed="rating === 'RATING_SUCCESS'"
+            data-testid="btn-rate-success"
+            @click="rating = 'RATING_SUCCESS'"
           />
-          <p v-if="ratingError" class="run-error" role="alert" data-testid="rating-error">{{ ratingError }}</p>
-          <footer class="run-footer">
-            <button class="btn-cancel" @click="close">Skip</button>
-            <button
-              class="btn-run"
-              :disabled="!rating || ratingPending"
-              :aria-busy="ratingPending"
-              data-testid="btn-submit-rating"
-              @click="submitRating"
-            >
-              {{ ratingPending ? "Saving…" : "Submit Rating" }}
-            </button>
-          </footer>
-        </section>
-
-        <section v-else class="rating-done" data-testid="rating-done">
-          <Icon name="check" :size="14" /> Rating saved.
-          <footer class="run-footer">
-            <button class="btn-run" @click="close">Close</button>
-          </footer>
-        </section>
+          <UButton
+            icon="i-lucide-thumbs-down"
+            label="Bad"
+            :color="rating === 'RATING_BAD' ? 'primary' : 'neutral'"
+            :variant="rating === 'RATING_BAD' ? 'solid' : 'outline'"
+            :aria-pressed="rating === 'RATING_BAD'"
+            data-testid="btn-rate-bad"
+            @click="rating = 'RATING_BAD'"
+          />
+        </div>
+        <UTextarea
+          v-if="rating"
+          v-model="ratingNote"
+          class="w-full"
+          placeholder="Optional note…"
+          aria-label="Note"
+          :rows="2"
+          data-testid="rating-note"
+        />
+        <p v-if="ratingError" class="text-sm text-error" role="alert" data-testid="rating-error">
+          {{ ratingError }}
+        </p>
+      </section>
+      <div v-else class="flex items-center gap-1.5 text-sm text-success" data-testid="rating-done">
+        <UIcon name="i-lucide-check" class="size-4" />
+        Rating saved.
+      </div>
+    </template>
+    <template #footer>
+      <template v-if="!runResult">
+        <UButton color="neutral" variant="ghost" :disabled="running" label="Cancel" @click="close" />
+        <UButton
+          icon="i-lucide-circle-play"
+          :loading="running"
+          :disabled="running || !canRun"
+          :aria-busy="running"
+          data-testid="btn-run"
+          :label="running ? 'Running…' : 'Run'"
+          @click="submit"
+        />
       </template>
-
-    </div>
-  </div>
+      <template v-else-if="!ratingDone">
+        <UButton color="neutral" variant="ghost" label="Skip" @click="close" />
+        <UButton
+          :loading="ratingPending"
+          :disabled="!rating || ratingPending"
+          :aria-busy="ratingPending"
+          data-testid="btn-submit-rating"
+          :label="ratingPending ? 'Saving…' : 'Submit rating'"
+          @click="submitRating"
+        />
+      </template>
+      <UButton v-else label="Close" @click="close" />
+    </template>
+  </Modal>
 </template>
-
-<style scoped>
-.run-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.run-modal {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--space-4) var(--space-5);
-  min-width: 360px;
-  max-width: 560px;
-  width: 100%;
-  max-height: min(80vh, 640px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  overflow: hidden;
-}
-
-.run-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-  color: var(--text);
-  flex-shrink: 0;
-}
-
-.run-name {
-  flex: 1;
-  font-size: 0.9375rem;
-}
-
-.run-close {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  padding: var(--space-1);
-  display: flex;
-  align-items: center;
-}
-
-.run-divider {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: 0;
-  flex-shrink: 0;
-}
-
-.run-inputs {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  overflow-y: auto;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.no-inputs {
-  font-size: 0.875rem;
-  color: var(--text-muted);
-  margin: 0;
-}
-
-.input-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.input-label {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-}
-
-.req-marker {
-  color: var(--danger);
-}
-
-.run-progress {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  overflow-y: auto;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.input-field {
-  font-size: 0.875rem;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-}
-
-.input-field:focus {
-  outline: none;
-  border-color: var(--accent-text);
-}
-
-.run-error {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--danger);
-  flex-shrink: 0;
-}
-
-.run-footer {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
-  flex-shrink: 0;
-}
-
-.btn-run {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--accent);
-  color: var(--text-on-accent);
-  border: 1px solid transparent;
-  transition: background 0.15s, opacity 0.15s;
-}
-
-.btn-run:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-run:not(:disabled):hover {
-  filter: brightness(1.1);
-}
-
-.btn-cancel {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-  transition: background 0.15s;
-}
-
-.btn-cancel:hover {
-  background: var(--bg-hover);
-}
-
-/* ── Result ── */
-.run-result {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  overflow-y: auto;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.result-status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
-.result-ok   { color: var(--ok); }
-.result-failed { color: var(--danger); }
-
-.result-error {
-  font-size: 0.8125rem;
-  color: var(--danger);
-  margin: 0;
-}
-
-.result-halted {
-  font-size: 0.8125rem;
-  color: var(--danger);
-  padding: var(--space-2) var(--space-3);
-  background: var(--fill-danger);
-  border-radius: var(--radius-sm);
-}
-
-.step-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.step-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 0.8125rem;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-}
-
-.step-ok     { color: var(--text-muted); }
-.step-denied { color: var(--danger); }
-
-.step-index {
-  font-family: var(--font-mono);
-  color: var(--text-faint);
-  min-width: 1.25rem;
-}
-
-.step-skill { font-family: var(--font-mono); }
-
-.step-deny-reason {
-  font-style: italic;
-  color: var(--danger);
-}
-
-/* ── Rating ── */
-.rating-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-3);
-  flex-shrink: 0;
-}
-
-.rating-label {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text-muted);
-}
-
-.rating-buttons {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.btn-rate {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  cursor: pointer;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-
-.btn-rate:hover {
-  background: var(--fill-muted);
-  color: var(--text);
-}
-
-.btn-rate--selected {
-  border-color: var(--accent-text);
-  color: var(--accent-text);
-  background: var(--fill-accent);
-}
-
-.rating-note {
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--text);
-  resize: vertical;
-}
-
-.rating-done {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-direction: column;
-  font-size: 0.875rem;
-  color: var(--ok);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
-}
-
-.spin {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* ── Preview ── */
-.run-preview {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  flex-shrink: 0;
-}
-
-.preview-block {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.preview-label {
-  margin: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-
-.preview-list {
-  margin: 0;
-  padding: 0 0 0 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.preview-list--flat {
-  list-style: none;
-  padding: 0;
-}
-
-.preview-item {
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-}
-
-.preview-skill {
-  font-family: var(--font-mono);
-  color: var(--text);
-}
-</style>

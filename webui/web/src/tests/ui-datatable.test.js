@@ -28,7 +28,7 @@ describe("DataTable.vue", () => {
     expect(w.text()).toContain("e");
   });
 
-  it("shows EmptyState message when rows=[] and not loading", () => {
+  it("shows the empty message when rows=[] and not loading", () => {
     const w = mount(DataTable, {
       props: { columns: COLS, rows: [], loading: false, emptyText: "Nothing here" },
     });
@@ -36,12 +36,11 @@ describe("DataTable.vue", () => {
     expect(w.text()).toContain("Nothing here");
   });
 
-  it("shows Spinner when loading=true", () => {
+  it("shows a loading skeleton when loading=true", () => {
     const w = mount(DataTable, {
       props: { columns: COLS, rows: [], loading: true },
     });
-    // Spinner renders a span.spinner
-    expect(w.find(".spinner").exists()).toBe(true);
+    expect(w.find("[role='status']").exists()).toBe(true);
     expect(w.find("table").exists()).toBe(false);
   });
 

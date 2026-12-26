@@ -46,8 +46,8 @@ async function buildApp() {
   const StubView = makeSpyComponent(mounted, unmounted);
 
   const testRoutes = [
-    { path: "/", component: StubView, meta: { public: true } },
-    ...routes.filter((r) => r.path !== "/").map(r => ({ ...r, meta: { ...r.meta, public: true } })),
+    { path: "/", component: StubView },
+    ...routes.filter((r) => r.path !== "/"),
   ];
   const router = createRouter({ history: createMemoryHistory(), routes: testRoutes });
   await router.push("/");
@@ -137,6 +137,24 @@ describe("App.vue — shell gated on authentication", () => {
     expect(wrapper.find(".app-shell").exists()).toBe(false);
     expect(wrapper.find("[data-testid='auth-splash']").exists()).toBe(false);
     expect(wrapper.find(".stub-view").exists()).toBe(true);
+  });
+});
+
+describe("App.vue — sign-in callback", () => {
+  // The callback exchanges a one-time code, so a second mount logs a state error.
+  it("stays mounted once when signing in fills the user store", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const mounted = vi.fn();
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/auth/callback", component: makeSpyComponent(mounted, vi.fn()), meta: { public: true } }],
+    });
+    await router.push("/auth/callback");
+    const wrapper = mount(App, { global: { plugins: [router, pinia], directives: globalDirectives } });
+    useUserStore(pinia).setFromProfile({ email: "alice@example.com", sub: "alice@example.com" });
+    await wrapper.vm.$nextTick();
+    expect(mounted).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -39,11 +39,10 @@ function mountComposer(props = {}) {
 describe("Composer.vue — attach image", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useToast().toasts.splice(0);
+    useToast().toasts.value = [];
   });
 
   afterEach(() => {
-    document.body.innerHTML = "";
   });
 
   it("clicking the Attach image button triggers the hidden file input", async () => {
@@ -147,9 +146,9 @@ describe("Composer.vue — attach image", () => {
     await w.find("[data-testid='attach-image-input']").trigger("change");
 
     const { toasts } = useToast();
-    await vi.waitFor(() => expect(toasts.length).toBe(1));
-    expect(toasts[0].type).toBe("error");
-    expect(toasts[0].msg).toContain("upload failed");
+    await vi.waitFor(() => expect(toasts.value.length).toBe(1));
+    expect(toasts.value[0].color).toBe("error");
+    expect(toasts.value[0].title).toContain("upload failed");
     // Draft must be untouched on failure.
     const emitted = w.emitted("update:modelValue");
     expect(emitted).toBeFalsy();

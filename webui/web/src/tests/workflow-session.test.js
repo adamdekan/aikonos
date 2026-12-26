@@ -4,6 +4,7 @@
 // /chat?session=<id>, and still post ratings.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
 
@@ -35,6 +36,9 @@ import RunWorkflowModal from "../components/RunWorkflowModal.vue";
 import * as wfApi      from "../api/workflows.js";
 import * as sessionsApi from "../api/sessions.js";
 import { useSessionsStore } from "../store/sessions.js";
+import { inlineTeleports } from "./ui.js";
+
+inlineTeleports();
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -150,8 +154,8 @@ const RUN_RESULT_REASON = {
   },
 };
 
-function makeModal(router, pinia, props = {}) {
-  return mount(RunWorkflowModal, {
+async function makeModal(router, pinia, props = {}) {
+  const w = mount(RunWorkflowModal, {
     props: {
       workflow: WF,
       visible:  true,
@@ -159,6 +163,8 @@ function makeModal(router, pinia, props = {}) {
     },
     global: { plugins: [pinia, router] },
   });
+  await nextTick();
+  return w;
 }
 
 // ── tests ─────────────────────────────────────────────────────────────────────
@@ -179,7 +185,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("writes a session record with source:'workflow' after a successful run", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_TWO_STEPS);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -191,7 +197,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("session record has a user message containing the workflow name and inputs", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_TWO_STEPS);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -203,7 +209,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("session record has one tool entry per step in the assistant message", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_TWO_STEPS);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -215,7 +221,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("tool entries use skill as name, JSON-stringified resolvedArgs as argsJson, output as result", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_TWO_STEPS);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -235,7 +241,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("denied step is marked isError:true with denyReason as result", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_DENIED);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -251,7 +257,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("object step output renders as its content, never [object Object]", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_OBJECT_OUTPUT);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -263,7 +269,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("assistant text carries the final step's text answer in full", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_OBJECT_OUTPUT);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -295,7 +301,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
         ],
       },
     });
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -307,7 +313,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("compacts a multi-step run: summary in text, raw scrape/script only on tool entries", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_REASON);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -336,7 +342,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("navigates to /chat?session=<id> after run completes", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_TWO_STEPS);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -346,7 +352,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("writes the manifest with the new entry (source:'workflow')", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_TWO_STEPS);
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -360,7 +366,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
   it("rating still posts after session is written and nav fires", async () => {
     wfApi.runWorkflow.mockResolvedValue(RUN_RESULT_TWO_STEPS);
     wfApi.rateWorkflow.mockResolvedValue({ ok: true });
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -380,7 +386,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
 
   it("does not write a session when run returns an error (api throws)", async () => {
     wfApi.runWorkflow.mockRejectedValue(new Error("network error"));
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 
@@ -395,7 +401,7 @@ describe("RunWorkflowModal CP19 — session persistence", () => {
     const store = useSessionsStore();
     const spy = vi.spyOn(store, "upsertFromRecord");
 
-    const w = makeModal(router, pinia);
+    const w = await makeModal(router, pinia);
     await w.find("[data-testid='btn-run']").trigger("click");
     await flushPromises();
 

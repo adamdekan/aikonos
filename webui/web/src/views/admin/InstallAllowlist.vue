@@ -1,9 +1,7 @@
 <script setup>
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import { getOrgSettings, updateOrgSettings } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
-import ToggleSwitch from "../../components/ui/ToggleSwitch.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -81,39 +79,44 @@ function toggleProvider(id) {
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="connections" class="view-icon" />
-      <h1>Connector Allowlist</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Connector Allowlist" icon="i-lucide-link">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="settings"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
-      <p class="lede">
-        Control which third-party connectors members may link to their workspace. When the
-        allowlist is off, any configured connector can be linked. When on, members can only
-        begin OAuth for the providers you check below — every other
-        <code>BeginConnectorAuth</code> is refused. MCP servers are separately admin-managed
-        and are not affected by this list.
+      <p class="max-w-prose text-sm text-muted">
+        Control which third-party connectors members may link to their workspace. When the allowlist is off,
+        any configured connector can be linked. When on, members can only begin OAuth for the providers you
+        check below — every other
+        <code>BeginConnectorAuth</code> is refused. MCP servers are separately admin-managed and are not
+        affected by this list.
       </p>
-
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
-      <div class="setting-row" data-testid="allowlist-enabled-row">
-        <div class="setting-text">
-          <div class="setting-title">Restrict connectors to the allowlist</div>
-          <p class="setting-desc">When enabled, only the checked providers below may be linked.</p>
-          <p v-if="updatedBy" class="setting-meta">
-            Last changed by <span class="mono">{{ updatedBy }}</span>
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
+      <div
+        class="flex items-start justify-between gap-6 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+        data-testid="allowlist-enabled-row"
+      >
+        <div class="flex min-w-0 flex-col gap-1">
+          <div class="text-sm font-medium text-highlighted">Restrict connectors to the allowlist</div>
+          <p class="max-w-prose text-sm text-muted">
+            When enabled, only the checked providers below may be linked.
+          </p>
+          <p v-if="updatedBy" class="text-xs text-dimmed">
+            Last changed by <span class="font-mono text-xs break-all">{{ updatedBy }}</span>
           </p>
         </div>
-        <ToggleSwitch
+        <USwitch
           :model-value="enabled"
           :disabled="saving || loading"
           aria-label="Restrict connectors to the allowlist"
@@ -121,74 +124,31 @@ function toggleProvider(id) {
           @update:model-value="toggleEnabled"
         />
       </div>
-
-      <div v-if="enabled" class="providers" data-testid="provider-list">
-        <div class="providers-head">Allowed providers</div>
-        <label
+      <div
+        v-if="enabled"
+        class="flex flex-col gap-3 p-4 rounded-lg border border-default bg-(--bg-elevated)"
+        data-testid="provider-list"
+      >
+        <div class="text-sm font-medium">Allowed providers</div>
+        <div
           v-for="p in PROVIDERS"
           :key="p.id"
-          class="provider-row"
+          class="flex items-center gap-3 text-sm"
           :data-testid="`provider-${p.id}`"
         >
-          <ToggleSwitch
+          <USwitch
             :model-value="allowed.has(p.id)"
             :disabled="saving"
             :aria-label="p.label"
             @update:model-value="toggleProvider(p.id)"
           />
           <span>{{ p.label }}</span>
-          <code class="pid">{{ p.id }}</code>
-        </label>
-        <p v-if="allowed.size === 0" class="warn">
+          <code class="text-xs text-muted">{{ p.id }}</code>
+        </div>
+        <p v-if="allowed.size === 0" class="text-sm text-warning">
           No providers checked — members cannot link any connector while the allowlist is on.
         </p>
       </div>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 800px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.lede { color: var(--text-muted); font-size: 13px; line-height: 1.6; margin: 0 0 20px; max-width: 68ch; }
-.lede code, .setting-desc code {
-  font-family: var(--font-mono); font-size: 12px;
-  background: var(--fill-muted); padding: 1px 5px; border-radius: 4px;
-}
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 16px;
-}
-
-.setting-row {
-  display: flex; align-items: flex-start; gap: 20px;
-  padding: 18px 20px; background: var(--bg-elevated);
-  border: 1px solid var(--border); border-radius: var(--radius);
-}
-.setting-text { flex: 1; }
-.setting-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
-.setting-desc { color: var(--text-muted); font-size: 13px; line-height: 1.6; margin: 0; max-width: 62ch; }
-.setting-meta { color: var(--text-faint); font-size: 12px; margin: 8px 0 0; }
-.mono { font-family: var(--font-mono); }
-
-.providers {
-  margin-top: 16px; padding: 16px 20px;
-  background: var(--bg-elevated); border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.providers-head {
-  font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;
-  color: var(--text-faint); margin-bottom: 12px;
-}
-.provider-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px 0; font-size: 14px; cursor: pointer;
-}
-.pid { font-family: var(--font-mono); font-size: 12px; color: var(--text-faint); margin-left: auto; }
-.warn { color: var(--danger); font-size: 12px; margin: 12px 0 0; }
-</style>

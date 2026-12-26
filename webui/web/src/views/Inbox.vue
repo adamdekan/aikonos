@@ -1,13 +1,12 @@
 <script setup>
+import PageShell from "../components/ui/PageShell.vue";
 import { ref, onMounted, nextTick } from "vue";
 import { useRouter } from "vue-router";
 import { useUserStore } from "../store/user.js";
 import { useInboxStore } from "../store/inbox.js";
 import { usePromptStore } from "../store/prompt.js";
-import Icon from "../components/Icon.vue";
-import Spinner from "../components/ui/Spinner.vue";
-import EmptyState from "../components/ui/EmptyState.vue";
-import Toast from "../components/ui/Toast.vue";
+import ErrorBanner from "../components/ui/ErrorBanner.vue";
+
 import { useToast } from "../components/ui/useToast.js";
 import EnvelopeRow from "./inbox/EnvelopeRow.vue";
 import PendingApprovals from "./inbox/PendingApprovals.vue";
@@ -159,40 +158,31 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="view">
-    <header class="view-header">
-      <Icon name="inbox" :size="20" />
-      <h2 class="view-title">Inbox</h2>
-      <span
-        v-if="envelopes.length > 0"
-        class="count-chip"
-        :aria-label="`${envelopes.length} pending delegations`"
-      >{{ envelopes.length }}</span>
-    </header>
-
-    <div v-if="error" class="error-banner" data-testid="error-banner">
-      <Icon name="close" :size="14" />
-      {{ error }}
-    </div>
-
+  <PageShell title="Inbox" icon="i-lucide-inbox">
+    <template #badge>
+      <UBadge v-if="envelopes.length > 0" :aria-label="`${envelopes.length} pending delegations`">
+        {{ envelopes.length }}
+      </UBadge>
+    </template>
+    <ErrorBanner v-if="error" :message="error" />
     <!-- Body states: loading > empty > list -->
-    <div v-if="loading" class="body-center">
-      <Spinner size="lg" />
+    <div v-if="loading" class="flex justify-center py-12">
+      <UIcon
+        name="i-lucide-loader-circle"
+        class="size-6 animate-spin text-muted"
+        aria-label="Loading"
+      />
     </div>
-
     <template v-else>
       <PendingApprovals :focus-task="String($route.query.approval ?? '')" />
-
-      <section class="section">
-        <h3 class="section-title">Pending delegations</h3>
-
-        <EmptyState
+      <section class="flex flex-col gap-3">
+        <h3 class="text-sm font-semibold text-highlighted">Pending delegations</h3>
+        <UEmpty
           v-if="envelopes.length === 0 && !error"
-          icon="inbox"
-          message="No pending delegations."
+          icon="i-lucide-inbox"
+          description="No pending delegations."
         />
-
-        <ul v-else class="envelope-list" ref="listRef">
+        <ul v-else class="flex flex-col gap-2" ref="listRef">
           <EnvelopeRow
             v-for="env in envelopes"
             :key="env.envelopeId"
@@ -205,7 +195,6 @@ onMounted(async () => {
         </ul>
       </section>
     </template>
-
     <SkillTransferModal
       :envelope-id="reviewTarget?.envelopeId ?? ''"
       :from-display-name="reviewTarget?.fromDisplayName ?? reviewTarget?.fromUserId ?? ''"
@@ -213,209 +202,46 @@ onMounted(async () => {
       @close="closeReview"
       @accepted="onTransferAccepted"
     />
-
     <!-- Delegate form (hidden until SHOW_DELEGATE_FORM is enabled) -->
-    <section v-if="SHOW_DELEGATE_FORM" class="section">
-      <h3 class="section-title">Delegate a task</h3>
-      <form class="delegate-form" data-testid="delegate-form" @submit.prevent="submitDelegate">
-        <input
+    <section v-if="SHOW_DELEGATE_FORM" class="flex flex-col gap-3">
+      <h3 class="text-sm font-semibold text-highlighted">Delegate a task</h3>
+      <form class="flex max-w-xl flex-col gap-3" data-testid="delegate-form" @submit.prevent="submitDelegate">
+        <UInput
           v-model="delegateTo"
-          class="field"
+          class="w-full"
           placeholder="Delegate to (user@example.com)"
           data-testid="delegate-to"
           required
         />
-        <input
+        <UInput
           v-model="delegateIntent"
-          class="field"
+          class="w-full"
           placeholder="Task intent"
           data-testid="delegate-intent"
           required
         />
-        <input
+        <UInput
           v-model="delegateScopes"
-          class="field"
+          class="w-full"
           placeholder="Scopes (comma-separated, e.g. siem:read)"
           data-testid="delegate-scopes"
         />
-        <div class="form-inline">
-          <label class="field-label">Max cost units</label>
-          <input
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="text-sm" for="delegate-max-cost">Max cost units</label>
+          <UInput
+            id="delegate-max-cost"
             v-model.number="delegateMaxCost"
-            class="field field-narrow"
+            class="w-28"
             type="number"
             min="0"
             data-testid="delegate-max-cost"
           />
         </div>
-        <div class="form-actions">
-          <button type="submit" class="btn-accent">
-            <Icon name="send" :size="14" />
-            Delegate
-          </button>
+        <div class="flex justify-end gap-2">
+          <UButton icon="i-lucide-send" type="submit">Delegate</UButton>
         </div>
-        <p v-if="delegateResult" class="delegate-result">{{ delegateResult }}</p>
+        <p v-if="delegateResult" class="text-sm text-muted">{{ delegateResult }}</p>
       </form>
     </section>
-
-    <Toast />
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view {
-  padding: var(--space-8);
-  max-width: 720px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-
-@media (max-width: 640px) {
-  .view {
-    padding: var(--space-6);
-  }
-}
-
-.view-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text);
-}
-
-.view-title {
-  font-family: var(--font-sans);
-  font-size: 1.25rem;
-  font-weight: 500;
-  margin: 0;
-}
-
-.count-chip {
-  margin-left: var(--space-2);
-  background: var(--fill-muted);
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 2px var(--space-2);
-  border-radius: 999px;
-  line-height: 1.4;
-}
-
-.error-banner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  background: var(--fill-danger);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius-sm);
-  color: var(--danger);
-  font-size: 0.875rem;
-}
-
-.body-center {
-  display: flex;
-  justify-content: center;
-  padding: var(--space-8) 0;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
-.section-title {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin: 0;
-}
-
-.envelope-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* Delegate form */
-.delegate-form {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-}
-
-.field {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  padding: 0.5rem 0.75rem;
-  outline: none;
-  width: 100%;
-}
-
-.field:focus {
-  border-color: var(--accent-text);
-}
-
-.field-label {
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.field-narrow {
-  width: 6rem;
-}
-
-.form-inline {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 0.25rem;
-}
-
-.btn-accent {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.5rem 1rem;
-  background: var(--accent);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-on-accent);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.btn-accent:hover {
-  background: var(--accent-hover);
-}
-
-.delegate-result {
-  font-size: 0.875rem;
-  color: var(--ok);
-  margin: 0;
-}
-</style>

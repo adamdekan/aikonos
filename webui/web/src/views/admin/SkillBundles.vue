@@ -1,4 +1,7 @@
 <script setup>
+import DataTable from "../../components/ui/DataTable.vue";
+import FileButton from "../../components/ui/FileButton.vue";
+import PageShell from "../../components/ui/PageShell.vue";
 import { ref, onMounted } from "vue";
 import {
   listSkillBundles,
@@ -7,8 +10,6 @@ import {
   deleteSkillBundle,
   grantSkillBundle,
 } from "../../api/admin.js";
-import Icon from "../../components/Icon.vue";
-import EmptyState from "../../components/ui/EmptyState.vue";
 import { useToast } from "../../components/ui/useToast.js";
 
 const { push: toast } = useToast();
@@ -197,286 +198,179 @@ async function doGrant(bundle) {
     granting.value = { ...granting.value, [bundle.id]: false };
   }
 }
+
+const BUNDLE_COLS = [
+  { key: "name", label: "Name" },
+  { key: "description", label: "Description" },
+  { key: "files", label: "Files" },
+  { key: "keywords", label: "Keywords" },
+  { key: "flags", label: "Flags" },
+  { key: "grant", label: "Grant to group" },
+  { key: "_actions", label: "" },
+];
 </script>
 
 <template>
-  <div class="view">
-    <div class="view-header">
-      <Icon name="book" class="view-icon" />
-      <h1>Skills</h1>
-    </div>
-
-    <EmptyState
+  <PageShell title="Skills" icon="i-lucide-book-open">
+    <UEmpty
       v-if="forbidden"
       data-testid="forbidden"
-      icon="admin"
-      message="You are not a tenant admin."
+      icon="i-lucide-shield-user"
+      description="You are not a tenant admin."
     />
-
     <template v-else>
       <!-- error banner -->
-      <div v-if="error" data-testid="error-banner" class="banner-err">{{ error }}</div>
-
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        v-if="error"
+        data-testid="error-banner"
+      >
+        <template #description>{{ error }}</template>
+      </UAlert>
       <!-- upload / edit panel -->
-      <div class="upload-panel">
-        <div data-testid="upload-panel-label" class="section-label">
+      <div class="flex flex-col gap-3 p-4 rounded-lg border border-default bg-(--bg-elevated)">
+        <div data-testid="upload-panel-label" class="text-sm font-semibold text-highlighted">
           {{ editingId ? "Edit Skill Bundle" : "Upload SKILL.md" }}
         </div>
-        <div class="hint small">
-          {{ editingId
-            ? "Edit the SKILL.md text below, or upload a .skill / .zip bundle to replace it."
-            : "Paste SKILL.md text below, or upload a .skill / .zip bundle file." }}
+        <div class="text-xs text-muted">
+          {{
+            editingId
+              ? "Edit the SKILL.md text below, or upload a .skill / .zip bundle to replace it."
+              : "Paste SKILL.md text below, or upload a .skill / .zip bundle file."
+          }}
         </div>
-        <input
+        <FileButton
+          label="Choose bundle file"
+          color="neutral"
+          variant="outline"
+          size="sm"
           data-testid="file-input"
-          type="file"
           accept=".skill,.zip"
-          class="file-input"
-          :disabled="uploading"
+          :loading="uploading"
           @change="onFileChange"
         />
-        <textarea
+        <UTextarea
+          class="w-full"
           v-model="uploadContent"
           data-testid="upload-input"
-          class="upload-textarea"
+          aria-label="SKILL.md text"
           placeholder="---&#10;name: my-skill&#10;description: ...&#10;allowed-tools:&#10;  - web.fetch&#10;---&#10;# System prompt body"
-          rows="8"
+          :rows="8"
           :disabled="uploading"
         />
         <template v-if="editingId">
-          <div class="hint small">
+          <div class="text-xs text-muted">
             Auto-load keywords (comma-separated). Empty clears keywords — the bundle never auto-loads.
           </div>
-          <input
+          <UInput
             v-model="editKeywords"
             data-testid="keywords-input"
-            class="keywords-input"
+            class="w-full sm:w-64"
             placeholder="billing, invoice, refund"
             :disabled="uploading"
           />
         </template>
-        <div class="add-row">
-          <button
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            size="sm"
             data-testid="upload-btn"
-            class="btn-primary-sm"
             :disabled="uploading || !uploadContent.trim()"
             @click="doUpload"
-          >{{ uploading ? "Uploading…" : (editingId ? "Save changes" : "Upload bundle") }}</button>
-          <button
+          >
+            {{ uploading ? "Uploading…" : editingId ? "Save changes" : "Upload bundle" }}
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
             v-if="editingId"
             data-testid="cancel-edit-btn"
-            class="btn-ghost-sm"
             :disabled="uploading"
             @click="cancelEdit"
-          >Cancel</button>
+          >
+            Cancel
+          </UButton>
         </div>
       </div>
-
       <!-- bundles table -->
-      <div class="section-label" style="margin-top: 24px;">Bundles ({{ bundles.length }})</div>
-
-      <div v-if="loading" class="list-loading">Loading…</div>
-
-      <EmptyState
+      <div class="text-xs font-semibold text-muted">Bundles ({{ bundles.length }})</div>
+      <div v-if="loading" class="px-2 py-4 text-sm text-muted">Loading…</div>
+      <UEmpty
         v-else-if="!loading && bundles.length === 0"
         data-testid="empty-bundles"
-        icon="admin"
-        message="No skill bundles uploaded yet."
+        icon="i-lucide-book-open"
+        description="No skill bundles uploaded yet."
       />
-
-      <table v-else class="bundles-table">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Description</th>
-            <th>Files</th>
-            <th>Keywords</th>
-            <th>Flags</th>
-            <th>Grant to group</th>
-            <th></th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="b in bundles"
-            :key="b.id"
-            data-testid="bundle-row"
-          >
-            <td class="mono">{{ b.name }}</td>
-            <td>{{ b.description }}</td>
-            <td class="files-cell">
-              <span v-if="b.filePaths?.length">{{ b.filePaths.length }}</span>
-              <span v-else class="no-items">—</span>
-            </td>
-            <td class="tools-cell">
-              <span
-                v-for="k in b.keywords"
-                :key="k"
-                class="chip"
-              >{{ k }}</span>
-              <span v-if="!b.keywords?.length" class="no-items">—</span>
-            </td>
-            <td>
-              <span v-if="b.disableModelInvocation" class="flag-badge">no-model-invoke</span>
-              <span v-if="b.contextFork" class="flag-badge">context-fork</span>
-            </td>
-            <td>
-              <div class="grant-row">
-                <input
-                  :value="grantGroup[b.id] ?? ''"
-                  :data-testid="`grant-group-${b.id}`"
-                  class="inline-input"
-                  placeholder="group-name"
-                  :disabled="granting[b.id]"
-                  @input="(e) => { grantGroup[b.id] = e.target.value; }"
-                />
-                <button
-                  :data-testid="`grant-btn-${b.id}`"
-                  class="btn-ghost-sm"
-                  :disabled="granting[b.id] || !(grantGroup[b.id] ?? '').trim()"
-                  @click="doGrant(b)"
-                >Grant</button>
-              </div>
-            </td>
-            <td class="right">
-              <button
-                :data-testid="`edit-${b.id}`"
-                class="btn-ghost-sm"
-                @click="doEdit(b)"
-              >Edit</button>
-            </td>
-            <td class="right">
-              <button
-                :data-testid="`delete-${b.id}`"
-                class="btn-danger-sm"
-                @click="doDelete(b)"
-              >Delete</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <DataTable
+        v-else
+        :columns="BUNDLE_COLS"
+        :rows="bundles"
+        :row-attrs="{ 'data-testid': 'bundle-row' }"
+      >
+        <template #name="{ row: b }">
+          <span class="font-mono text-xs wrap-break-word">{{ b.name }}</span>
+        </template>
+        <template #files="{ row: b }">
+          <span class="files-cell tabular-nums">{{ b.filePaths?.length || "—" }}</span>
+        </template>
+        <template #keywords="{ row: b }">
+          <div class="flex flex-wrap gap-1">
+            <UBadge v-for="k in b.keywords" :key="k" variant="outline">{{ k }}</UBadge>
+            <span v-if="!b.keywords?.length" class="text-dimmed">—</span>
+          </div>
+        </template>
+        <template #flags="{ row: b }">
+          <div class="flex flex-wrap gap-1">
+            <UBadge v-if="b.disableModelInvocation">no-model-invoke</UBadge>
+            <UBadge v-if="b.contextFork">context-fork</UBadge>
+          </div>
+        </template>
+        <template #grant="{ row: b }">
+          <div class="flex min-w-48 items-center gap-1.5">
+            <UInput
+              :model-value="grantGroup[b.id] ?? ''"
+              size="sm"
+              class="w-full"
+              placeholder="group-name"
+              :aria-label="`Grant ${b.name} to group`"
+              :data-testid="`grant-group-${b.id}`"
+              :disabled="granting[b.id]"
+              @update:model-value="grantGroup[b.id] = $event"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :data-testid="`grant-btn-${b.id}`"
+              :disabled="granting[b.id] || !(grantGroup[b.id] ?? '').trim()"
+              label="Grant"
+              @click="doGrant(b)"
+            />
+          </div>
+        </template>
+        <template #_actions="{ row: b }">
+          <div class="flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :data-testid="`edit-${b.id}`"
+              label="Edit"
+              @click="doEdit(b)"
+            />
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              :data-testid="`delete-${b.id}`"
+              label="Delete"
+              @click="doDelete(b)"
+            />
+          </div>
+        </template>
+      </DataTable>
     </template>
-  </div>
+  </PageShell>
 </template>
-
-<style scoped>
-.view { padding: 24px 32px; max-width: 1100px; }
-.view-header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
-.view-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.view-icon { color: var(--text-muted); width: 22px; height: 22px; }
-
-.banner-err {
-  background: var(--fill-danger); border: 1px solid var(--danger);
-  border-radius: var(--radius-sm); padding: 10px 14px;
-  color: var(--danger); font-size: 13px; margin-bottom: 12px;
-}
-
-.section-label {
-  font-size: 12px; font-weight: 600; text-transform: uppercase;
-  letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 8px;
-}
-
-.hint       { color: var(--text-muted); font-size: 12px; margin-bottom: 6px; }
-.hint.small { font-size: 11px; }
-
-.upload-panel {
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 16px; margin-bottom: 8px;
-}
-
-.file-input {
-  display: block; margin-bottom: 8px; font-size: 12px; color: var(--text-muted);
-}
-
-.upload-textarea {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 8px 10px; font-size: 12px; font-family: var(--font-mono);
-  resize: vertical; margin-bottom: 8px; display: block;
-}
-
-.keywords-input {
-  width: 100%; box-sizing: border-box;
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 6px 10px; font-size: 12px; font-family: var(--font-mono);
-  margin-bottom: 8px; display: block;
-}
-
-.add-row {
-  display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
-}
-
-.list-loading { padding: 12px 0; color: var(--text-muted); font-size: 13px; }
-
-.bundles-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.bundles-table th {
-  text-align: left; font-size: 11px; font-weight: 600;
-  text-transform: uppercase; letter-spacing: 0.05em;
-  color: var(--text-muted); padding: 4px 8px; border-bottom: 1px solid var(--border);
-}
-.bundles-table td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.bundles-table tr:last-child td { border-bottom: none; }
-
-.tools-cell { display: table-cell; }
-
-/* chips */
-.chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--fill-muted); color: var(--text);
-  border: 1px solid var(--border); border-radius: 12px;
-  padding: 2px 8px; font-size: 11px; margin-right: 4px;
-}
-.flag-badge {
-  display: inline-block; background: var(--fill-muted); color: var(--text-muted);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 1px 6px; font-size: 11px; margin-right: 4px; font-family: var(--font-mono);
-}
-
-.grant-row { display: flex; gap: 6px; align-items: center; }
-
-.inline-input {
-  background: var(--bg); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 4px 8px; font-size: 12px; font-family: var(--font-mono); min-width: 140px;
-}
-
-.no-items { color: var(--text-muted); font-size: 12px; font-style: italic; }
-
-.right { text-align: right; }
-
-.btn-primary-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--accent); color: var(--text-on-accent);
-  border: none; border-radius: var(--radius-sm);
-  padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
-}
-.btn-primary-sm:hover:not(:disabled) { background: var(--accent-hover); }
-.btn-primary-sm:disabled { opacity: 0.5; cursor: default; }
-
-.btn-ghost-sm {
-  background: transparent; color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
-}
-.btn-ghost-sm:hover:not(:disabled) { background: var(--bg-hover); }
-.btn-ghost-sm:disabled { opacity: 0.5; cursor: default; }
-
-.btn-danger-sm {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: transparent; color: var(--danger);
-  border: 1px solid var(--danger); border-radius: var(--radius-sm);
-  padding: 3px 10px; cursor: pointer; font-size: 12px; opacity: 0.8;
-}
-.btn-danger-sm:hover:not(:disabled) { background: var(--fill-danger); opacity: 1; }
-.btn-danger-sm:disabled { opacity: 0.3; cursor: default; }
-
-.mono { font-family: var(--font-mono); }
-
-@media (max-width: 860px) {
-  .view { padding: 16px; }
-  .bundles-table th:nth-child(3),
-  .bundles-table td:nth-child(3) { display: none; }
-}
-</style>

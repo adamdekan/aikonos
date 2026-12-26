@@ -1,21 +1,21 @@
-import { reactive } from "vue";
+// The app's toast call, `push("ok" | "error", message)`, on Nuxt UI's queue.
+// UApp renders the toasts.
+import { useToast as useUiToast } from "@nuxt/ui/composables";
 
-// Module-level queue — shared across all callers in the same app instance.
-const toasts = reactive([]);
-let _nextId = 1;
+const LOOK = {
+  ok: { color: "success", icon: "i-lucide-circle-check" },
+  error: { color: "error", icon: "i-lucide-circle-alert" },
+};
 
-function push(type, msg) {
-  const id = _nextId++;
-  toasts.push({ id, type, msg });
-  setTimeout(() => dismiss(id), 4000);
-  return id;
-}
-
-function dismiss(id) {
-  const idx = toasts.findIndex((t) => t.id === id);
-  if (idx !== -1) toasts.splice(idx, 1);
-}
+// The queue is module state in Nuxt UI, so one handle serves every caller,
+// including the stores that call this outside a component.
+let queue;
 
 export function useToast() {
-  return { toasts, push, dismiss };
+  const { toasts, add, remove } = (queue ??= useUiToast());
+  return {
+    toasts,
+    push: (type, msg) => add({ title: msg, duration: 4000, ...(LOOK[type] ?? LOOK.ok) }).id,
+    dismiss: remove,
+  };
 }

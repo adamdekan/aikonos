@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
 import { useSessionsStore } from "../store/sessions.js";
 import SessionItem from "./SessionItem.vue";
-import Icon from "./Icon.vue";
+import NavSectionLabel from "./NavSectionLabel.vue";
 import { readCollapsed, writeCollapsed } from "../lib/collapsePref.js";
 
 const SESSIONS_KEY = "aikonos.sidebar.sessionsCollapsed";
@@ -74,165 +74,42 @@ function activeSessionId() {
 </script>
 
 <template>
-  <div class="sessions-section">
-    <div
-      class="section-label section-label--collapsible"
-      @click="toggleSessions"
-    >
-      Sessions
-      <Icon
-        name="chevron-down"
-        :size="12"
-        :class="['collapse-chevron', { 'collapse-chevron--closed': sessionsCollapsed }]"
-      />
-    </div>
-
-    <div v-if="!sessionsCollapsed" class="sessions-list">
-      <div class="sched-filter-row">
-        <input
+  <div class="flex flex-col gap-0.5">
+    <NavSectionLabel label="Sessions" collapsible :closed="sessionsCollapsed" @toggle="toggleSessions" />
+    <template v-if="!sessionsCollapsed">
+      <div class="flex items-center gap-1 px-1 pb-1">
+        <UInput
           v-model="titleFilter"
-          type="text"
-          class="title-filter-input"
+          size="xs"
+          icon="i-lucide-search"
+          class="min-w-0 flex-1"
           data-testid="session-filter-input"
           placeholder="Filter sessions…"
           aria-label="Filter sessions by title"
         />
-        <button
-          type="button"
+        <UButton
+          size="xs"
+          icon="i-lucide-clock"
           class="sched-filter"
-          :class="{ 'sched-filter--active': scheduledOnly }"
+          :color="scheduledOnly ? 'primary' : 'neutral'"
+          :variant="scheduledOnly ? 'solid' : 'outline'"
           :aria-pressed="scheduledOnly"
           aria-label="Scheduled only"
           title="Scheduled only"
           @click="scheduledOnly = !scheduledOnly"
-        >
-          <Icon name="schedules" :size="12" />
-        </button>
+        />
       </div>
-
-      <div v-if="sessionsStore.loaded && visibleSessions.length === 0" class="sessions-empty">
+      <p v-if="sessionsStore.loaded && visibleSessions.length === 0" class="px-2.5 py-1 text-xs text-muted">
         No conversations yet
-      </div>
-
+      </p>
       <SessionItem
         v-for="s in visibleSessions"
         :key="s.id"
         :session="s"
         :active="s.id === activeSessionId()"
       />
-
       <!-- IntersectionObserver sentinel for lazy loading — hidden while a filter is active -->
-      <div v-if="!scheduledOnly && !hasTitleFilter" ref="sentinel" class="sessions-sentinel" aria-hidden="true" />
-    </div>
+      <div v-if="!scheduledOnly && !hasTitleFilter" ref="sentinel" class="h-px" aria-hidden="true" />
+    </template>
   </div>
 </template>
-
-<style scoped>
-.sessions-section {
-  padding: 4px 0;
-}
-
-/* The list grows to its natural height; the parent .sidebar-scroll is the
-   single scroll container, so Sessions and Admin are both fully reachable. */
-.sessions-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.section-label {
-  padding: 8px 16px 4px;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-
-.section-label--collapsible {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  user-select: none;
-}
-
-.section-label--collapsible:hover {
-  color: var(--text);
-}
-
-.collapse-chevron {
-  flex-shrink: 0;
-  transition: transform 0.2s ease;
-}
-
-.collapse-chevron--closed {
-  transform: rotate(-90deg);
-}
-
-.sessions-empty {
-  padding: 6px 16px;
-  font-size: 12px;
-  color: var(--text-muted);
-  font-style: italic;
-}
-
-.sessions-sentinel {
-  height: 1px;
-}
-
-.sched-filter-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 16px;
-}
-
-.title-filter-input {
-  flex: 1;
-  min-width: 0;
-  font-size: 11px;
-  line-height: 1.4;
-  padding: 3px 8px;
-  color: var(--text);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.title-filter-input::placeholder {
-  color: var(--text-muted);
-}
-
-.sched-filter {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 3px 7px;
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  cursor: pointer;
-  user-select: none;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-}
-
-.sched-filter:hover {
-  color: var(--text);
-  border-color: var(--text-muted);
-}
-
-/* pressed-in state = filter active */
-.sched-filter--active {
-  color: var(--text-on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.sched-filter--active:hover {
-  color: var(--text-on-accent);
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-}
-</style>
