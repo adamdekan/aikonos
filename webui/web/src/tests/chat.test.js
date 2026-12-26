@@ -277,11 +277,12 @@ describe("Chat.vue — transcript rendering", () => {
     captureHandlers.onText("Hello ");
     captureHandlers.onText("world");
 
-    // A single nextTick is all Vue needs to flush reactive updates.
+    // The first piece shows at once.
     await nextTick();
+    expect(w.text()).toContain("Hello");
 
-    // The partial text must be in the DOM NOW, before RUN_FINISHED.
-    expect(w.text()).toContain("Hello world");
+    // The rest follows within one redraw interval, still before RUN_FINISHED.
+    await vi.waitFor(() => expect(w.text()).toContain("Hello world"));
   });
 
   it("keeps threadId across multiple sends (multi-turn)", async () => {

@@ -56,9 +56,8 @@ RUN uv sync --frozen --python 3.12.16 --no-install-project
 COPY src ./src
 
 # Non-root: node:22-trixie-slim ships a "node" user (uid 1000) — reuse it instead of
-# adding a new one. Everything under /app is root-owned from the layers
-# above, so chown once rather than per-COPY.
-RUN chown -R node:node /app
+# adding a new one. Everything under /app stays root-owned: the worker only
+# reads it, and a chown would store all of it a second time in a new layer.
 USER node
 
 # read_only:true + a tmpfs /tmp (compose) is the whole filesystem contract:

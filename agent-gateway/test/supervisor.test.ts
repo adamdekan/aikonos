@@ -374,6 +374,7 @@ test("CP6 env-scrub: SECURITY — scrubbed env EQUALS the allowlist (fail-closed
     "AIKONOS_GATEWAY_THREAD_TTL_MS",
     "AIKONOS_CHILD_ENTRY",
     "TSX_DISABLE_CACHE",
+    "PI_CACHE_RETENTION",
   ]);
 
   const survivingKeys = new Set(Object.keys(scrubbed));
@@ -391,6 +392,10 @@ test("CP6 env-scrub: SECURITY — scrubbed env EQUALS the allowlist (fail-closed
   for (const k of expectedKeys) {
     if (k === "AIKONOS_CHILD_ENTRY") {
       assert.equal(scrubbed["AIKONOS_CHILD_ENTRY"], "1", "AIKONOS_CHILD_ENTRY must be injected");
+      continue;
+    }
+    if (k === "PI_CACHE_RETENTION") {
+      assert.equal(scrubbed["PI_CACHE_RETENTION"], "long");
       continue;
     }
     if (k === "TSX_DISABLE_CACHE") {
@@ -1161,6 +1166,7 @@ test("Approach A: reused child respawns when the user's tool grants changed sinc
   // Grant doc.write after the child spawned, then bypass the re-check throttle.
   setSkills(["web.fetch", "doc.write"]);
   h1.lastPlanCheckAt = 0;
+  supervisor.markIdle(h1); // its first run is over
 
   const h2 = await supervisor.getOrSpawn(key, identity);
   assert.equal(records.length, 2, "tool-set change must respawn the child");
@@ -1221,6 +1227,7 @@ test("evictIdleForAgent: evicts an idle child bound to the target agent", async 
   const h1 = await rig.supervisor.getOrSpawn(key, identity);
   await flushAsync();
   assert.equal(rig.spawnRecords.length, 1);
+  rig.supervisor.markIdle(h1);
 
   rig.supervisor.evictIdleForAgent("agent-a", "soul updated");
 
@@ -1274,6 +1281,8 @@ test("evictIdleForAgent: leaves other agents' idle children untouched", async ()
   const hB1 = await rig.supervisor.getOrSpawn(keyB, identityB);
   await flushAsync();
   assert.equal(rig.spawnRecords.length, 2);
+  rig.supervisor.markIdle(hA1);
+  rig.supervisor.markIdle(hB1);
 
   rig.supervisor.evictIdleForAgent("agent-a", "soul updated");
 
@@ -1300,6 +1309,7 @@ test("evictIdleForAgent: matches a prefixed named-agent child against the bare r
   await flushAsync();
   assert.equal(rig.spawnRecords.length, 1);
 
+  rig.supervisor.markIdle(h1);
   rig.supervisor.evictIdleForAgent("agent-1", "soul updated");
 
   const h2 = await rig.supervisor.getOrSpawn(key, identity);
@@ -1362,6 +1372,7 @@ test("CP3 usage-forward: run() forwards a child usage event to south.emitLlmUsag
     tokensOut: 50,
     cacheRead: 5,
     cacheWrite: 2,
+    cacheWrite1h: 0,
     cost: 0.002,
     // Attribution: runId off the IPC
     // event, sessionId from the run() caller, source fixed for the child loop.
@@ -1413,6 +1424,7 @@ test("CP3 usage-forward: missing additive fields on the wire default to 0/\"\" i
     tokensOut: 5,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     // A caller with no session (scheduler/external) sends "" — the event still
     // records, attributed to the run alone.
@@ -2196,6 +2208,8 @@ test("CP3.5 LRU admission at cap: concurrent spawns evict only real idle childre
   const iB = makeIdentity("pool-b", "agent-pool-b");
   const hA = await rig.supervisor.getOrSpawn(rig.supervisor.keyFor(iA), iA);
   const hB = await rig.supervisor.getOrSpawn(rig.supervisor.keyFor(iB), iB);
+  rig.supervisor.markIdle(hA);
+  rig.supervisor.markIdle(hB);
   // Deterministic LRU order (Date.now() can be identical for both spawns).
   hA.lastUsedAt = Date.now() - 5000;
   hB.lastUsedAt = Date.now() - 1000;
@@ -2298,6 +2312,7 @@ test("CP3.5 drift respawn: the slot a persona-drift respawn frees is reserved fo
   // B busy → once A's slot is reserved there is no victim left, so the racing
   // caller must be rejected rather than quietly admitted on top of the respawn.
   supervisor.markBusy(hB);
+  supervisor.markIdle(hA);
 
   hA.lastPlanCheckAt = 0;
   supervisor.drifted = true;
@@ -2328,7 +2343,7 @@ test("CP3.5 drift respawn: the slot a persona-drift respawn frees is reserved fo
 test("CP3.5 drift respawn: a throwing evict must not leave a permanent phantom reservation", async () => {
   // WHY: the drift block's catch swallows anything evict() throws (dispose,
   // proxy.unregister, link.send are all reachable throws) and falls through to
-  // `return existing` — spawn() never runs, so its finally never releases. If the
+  // the end of the block — that spawn() never runs, so its finally never releases. If the
   // reservation is taken BEFORE the evict, the key stays in reserved for the rest
   // of the process lifetime and the pool is silently one slot smaller forever.
   // Reserving only after a successful evict removes the leak.
@@ -2366,9 +2381,11 @@ test("CP3.5 drift respawn: a throwing evict must not leave a permanent phantom r
   };
 
   hA.lastPlanCheckAt = 0;
+  supervisor.markIdle(hA);
   supervisor.drifted = true;
   const afterDrift = await supervisor.getOrSpawn(keyA, iA);
-  assert.equal(afterDrift, hA, "a failed evict leaves the drift path returning the existing handle");
+  assert.notEqual(afterDrift, hA, "a child that left the pool must not be handed out");
+  supervisor.markIdle(afterDrift);
 
   // The pool must now admit maxChildren fresh keys. B is marked busy so the
   // second admission cannot be papered over by an LRU eviction — a leaked
@@ -2770,6 +2787,7 @@ test("CP8 source tagging: a subagent branch child's usage forwards with source \
     tokensOut: 3,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     runId,
     sessionId: "sess-cp8",
@@ -2777,4 +2795,141 @@ test("CP8 source tagging: a subagent branch child's usage forwards with source \
     quantity: 0,
     unit: "",
   });
+});
+
+// ── Claims: a child handed out by getOrSpawn is kept for the caller's run ──
+//
+// WHY: a caller awaits south RPCs between getOrSpawn and run(). At a full pool
+// another user's spawn used to evict the child in that gap; run() then sent the
+// prompt to a dead process and the chat stayed silent forever.
+
+test("claim: a child handed out but not yet running is not evicted at cap", async () => {
+  const rig = makeTestRig({ keying: "per-user", maxChildren: 1 });
+  const iA = makeIdentity("claim-a", "agent-claim-a");
+  const iB = makeIdentity("claim-b", "agent-claim-b");
+  const keyA = rig.supervisor.keyFor(iA);
+  const first = await rig.supervisor.getOrSpawn(keyA, iA);
+  rig.supervisor.markIdle(first);
+
+  const hA = await rig.supervisor.getOrSpawn(keyA, iA);
+  assert.equal(hA, first, "the pooled child is reused");
+  await assert.rejects(rig.supervisor.getOrSpawn(rig.supervisor.keyFor(iB), iB), GatewayOverloadError);
+
+  const run = rig.supervisor.run(hA, { runId: "r1", threadId: "t", text: "hi" }, () => {});
+  rig.spawnRecords[0]!.child.childLink.send({ kind: "done", runId: "r1" });
+  await run;
+  assert.ok(await rig.supervisor.getOrSpawn(rig.supervisor.keyFor(iB), iB), "the finished run ends the claim");
+  rig.supervisor.dispose();
+});
+
+test("claim: runs sharing a child keep it until the last one ends", async () => {
+  const rig = makeTestRig({ keying: "per-user", maxChildren: 1 });
+  const iA = makeIdentity("share-a", "agent-share-a");
+  const keyA = rig.supervisor.keyFor(iA);
+  const h1 = await rig.supervisor.getOrSpawn(keyA, iA);
+  const h2 = await rig.supervisor.getOrSpawn(keyA, iA);
+  const run1 = rig.supervisor.run(h1, { runId: "r1", threadId: "t1", text: "a" }, () => {});
+  const run2 = rig.supervisor.run(h2, { runId: "r2", threadId: "t2", text: "b" }, () => {});
+  const child = rig.spawnRecords[0]!.child.childLink;
+  child.send({ kind: "done", runId: "r1" });
+  await run1;
+  const iB = makeIdentity("share-b", "agent-share-b");
+  await assert.rejects(rig.supervisor.getOrSpawn(rig.supervisor.keyFor(iB), iB), GatewayOverloadError);
+  child.send({ kind: "done", runId: "r2" });
+  await run2;
+  assert.ok(await rig.supervisor.getOrSpawn(rig.supervisor.keyFor(iB), iB));
+  rig.supervisor.dispose();
+});
+
+test("run() on a child that already left the pool rejects instead of waiting forever", async () => {
+  const rig = makeTestRig({ keying: "per-user" });
+  const iA = makeIdentity("gone-a", "agent-gone-a");
+  const h = await rig.supervisor.getOrSpawn(rig.supervisor.keyFor(iA), iA);
+  rig.supervisor.evictIdleForAgent("agent-gone-a", "agent suspended", true);
+  await assert.rejects(rig.supervisor.run(h, { runId: "r", threadId: "t", text: "hi" }, () => {}), /send your message again/);
+  rig.supervisor.dispose();
+});
+
+// ── Waiting for a slot ────────────────────────────────────────────────────────
+
+test("queue: a chat waits for a busy child to finish, first come first served", async () => {
+  const rig = makeTestRig({ keying: "per-user", maxChildren: 1, queueMs: 5_000 });
+  const spawnFor = (user: string) => rig.supervisor.getOrSpawn(rig.supervisor.keyFor(makeIdentity(user)), makeIdentity(user));
+  const finish = async (h: ChildHandle, i: number) => {
+    const run = rig.supervisor.run(h, { runId: `r${i}`, threadId: "t", text: "hi" }, () => {});
+    rig.spawnRecords[i]!.child.childLink.send({ kind: "done", runId: `r${i}` });
+    await run;
+  };
+  const a = await spawnFor("q-a");
+  const order: string[] = [];
+  const b = spawnFor("q-b").then((h) => (order.push("b"), h));
+  const c = spawnFor("q-c").then((h) => (order.push("c"), h));
+  await flushAsync();
+  assert.deepEqual(order, [], "both wait while the only child is busy");
+  assert.equal(rig.spawnRecords.length, 1);
+
+  await finish(a, 0);
+  const hb = await b;
+  await flushAsync();
+  assert.deepEqual(order, ["b"], "the first in line gets the slot, the second still waits");
+  await finish(hb, 1);
+  await c;
+  assert.deepEqual(order, ["b", "c"]);
+  assert.equal(rig.spawnRecords.length, 3);
+  rig.supervisor.dispose();
+});
+
+test("queue: gives up after queueMs, and a crash or failed spawn lets the next one in", async () => {
+  const rig = makeTestRig({ keying: "per-user", maxChildren: 1, queueMs: 40 });
+  const spawnFor = (user: string) => rig.supervisor.getOrSpawn(rig.supervisor.keyFor(makeIdentity(user)), makeIdentity(user));
+  await spawnFor("t-a");
+  await assert.rejects(spawnFor("t-b"), GatewayOverloadError);
+
+  const waiting = spawnFor("t-c");
+  await flushAsync();
+  rig.spawnRecords[0]!.child.simulateExit();
+  assert.equal((await waiting).userId, "t-c");
+  rig.supervisor.dispose();
+});
+
+test("queue: one member cannot fill it, and dispose refuses whoever waits", async () => {
+  const rig = makeTestRig({ keying: "per-user", maxChildren: 2, queueMs: 5_000 }); // share = 1
+  const spawnFor = (user: string, agent: string) => {
+    const i = makeIdentity(user, agent);
+    return rig.supervisor.getOrSpawn(rig.supervisor.keyFor(i), i);
+  };
+  await spawnFor("f-a", "x");
+  await spawnFor("f-b", "x");
+  await assert.rejects(spawnFor("f-a", "y"), BranchQuotaError, "over the share: refused at once, not queued");
+  const waiting = spawnFor("f-c", "x");
+  await assert.rejects(spawnFor("f-c", "y"), BranchQuotaError);
+  // Branches never wait: the chat they belong to holds a slot itself.
+  await assert.rejects(
+    rig.supervisor.withEphemeralChild("branch-key", makeIdentity("f-d"), async () => {}),
+    GatewayOverloadError,
+  );
+  const refused = assert.rejects(waiting, GatewayOverloadError);
+  rig.supervisor.dispose();
+  await refused;
+});
+
+test("usage-forward: cache writes count as one-hour writes when the plan uses the long cache", async () => {
+  // WHY: the broker prices them at twice the input rate; reported as ordinary
+  // writes, spend caps would let through more than they allow.
+  const calls: Array<{ cacheWrite: number; cacheWrite1h: number }> = [];
+  const deps = makeFakeDeps({ emitLlmUsage: async (req) => { calls.push(req); } });
+  deps.cfg = { ...deps.cfg, llmModel: "anthropic/claude-sonnet-4.6", promptCacheTtl: "1h" };
+  const { spawnFn, records } = makeFakeSpawnFn();
+  const supervisor = new ChildSupervisor(makeFakeProxy().proxy, deps, makeBridgeFactory().factory, spawnFn, makeFakeCredentials());
+  const identity = makeIdentity();
+  const handle = await supervisor.getOrSpawn(supervisor.keyFor(identity), identity);
+  const run = supervisor.run(handle, { runId: "r1", threadId: "t", text: "hi" }, () => {});
+  const link = records[0]!.child.childLink;
+  link.send({ kind: "usage", runId: "r1", inputTokens: 10, outputTokens: 5, cost: 0, cacheRead: 0, cacheWrite: 700, provider: "p", model: "m" });
+  link.send({ kind: "done", runId: "r1" });
+  await run;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.cacheWrite, 700);
+  assert.equal(calls[0]!.cacheWrite1h, 700);
+  supervisor.dispose();
 });

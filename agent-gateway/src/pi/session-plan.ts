@@ -212,6 +212,15 @@ function pickModelId(
 export interface ResolveCfg {
   llmModel: string;
   defaultTenantId: string;
+  // How long Anthropic models keep the prompt cache. Absent = "5m".
+  promptCacheTtl?: "5m" | "1h";
+}
+
+// usesAnthropicCache: only Claude models take a cache lifetime. Through an
+// OpenAI-shaped gateway such as OpenRouter they are named "anthropic/…", which is
+// also when Pi sends cache markers there.
+function usesAnthropicCache(modelId: string, api: string | undefined): boolean {
+  return api === "anthropic-messages" || modelId.startsWith("anthropic/");
 }
 
 export interface ResolveSessionDeps {
@@ -473,6 +482,7 @@ export async function resolveSessionPlan(
     modelId,
     providerId,
     ...(api !== undefined ? { api } : {}),
+    ...(cfg.promptCacheTtl === "1h" && usesAnthropicCache(modelId, api) ? { longPromptCache: true } : {}),
     systemPrompt,
     allowedToolNames: activeToolNames,
     mcpTools,
@@ -547,6 +557,9 @@ export async function createSessionFromPlan(
         reasoning: false,
         input: ["text"] as ("text" | "image")[],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        // The child's PI_CACHE_RETENTION asks for the long cache on every model;
+        // this limits it to the plans that want it.
+        compat: { supportsLongCacheRetention: plan.longPromptCache === true },
         contextWindow: 200000,
         maxTokens: 8192,
       },
@@ -707,6 +720,13 @@ export async function createSessionFromPlan(
     extensionFactories: [
       (pi: ExtensionAPI) => {
         pi.on("tool_call", (event) => gateToolCall(bridge, event, log));
+        // With the long cache on, Pi also sends OpenAI's own cache fields, which
+        // mean nothing to a Claude model and which a strict LLM gateway refuses.
+        pi.on("before_provider_request", (event) => {
+          if (!plan.longPromptCache || !isRecord(event.payload)) return undefined;
+          const { prompt_cache_key: _key, prompt_cache_retention: _retention, ...payload } = event.payload;
+          return payload;
+        });
       },
     ],
   });

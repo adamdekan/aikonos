@@ -10,6 +10,8 @@ package toolproxy
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/charmap"
@@ -70,4 +72,35 @@ func truncateUTF8(s string, max int) string {
 		i--
 	}
 	return s[:i]
+}
+
+// capResultText shortens the text field key of a tool result to
+// maxContentChars. A tool result is sent to the model again with every later
+// message of the chat, so one large document would otherwise fill the context
+// window and be paid for many times. The result says that it was cut, or the
+// model would take the part for the whole.
+func capResultText(out map[string]any, key string) {
+	text, _ := out[key].(string)
+	if len(text) <= maxContentChars {
+		return
+	}
+	out[key] = truncateUTF8(text, maxContentChars)
+	out["content_length"] = len(text)
+	out["truncated"] = true
+	out["note"] = fmt.Sprintf("Only the first %d of %d bytes are shown. Ask for a smaller part to see the rest.", maxContentChars, len(text))
+}
+
+// capResultList keeps the first items of the list field key that fit in
+// maxContentChars as JSON and records how many were left out.
+func capResultList(out map[string]any, key string) {
+	items, _ := out[key].([]any)
+	size := 0
+	for i, item := range items {
+		b, _ := json.Marshal(item)
+		if size += len(b); size > maxContentChars {
+			out[key] = items[:i]
+			out[key+"_omitted"] = len(items) - i
+			return
+		}
+	}
 }

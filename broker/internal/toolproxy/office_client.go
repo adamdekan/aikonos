@@ -350,7 +350,8 @@ func newOfficeExtractHandler(cfg Config, toolID, route string) Handler {
 			out[k] = v
 		}
 		content, _ := out["content"].(string)
-		annotateInjectionFlags(out, content)
+		annotateInjectionFlags(out, content) // on the whole text, before it is cut
+		capResultText(out, "content")
 		return out, int64(len(content)/1024) + 1, nil
 	}
 }

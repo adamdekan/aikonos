@@ -12,6 +12,7 @@
 //   "single"   — legacy opt-in. One shared child for all identities; key=constant.
 //   "per-user" — default (F28). Key = "<tenantId> <userId> <agentId>".
 import { fork, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { status } from "@grpc/grpc-js";
 import { fileURLToPath } from "node:url";
@@ -47,7 +48,8 @@ import { failedPreconditionError, providerErrorMessage } from "../http-errors.js
 //                                  switches (dev vs production logging, etc.)
 //   AIKONOS_GATEWAY_THREAD_TTL_MS — child-entry.ts line 77 reads this directly
 //   AIKONOS_CHILD_ENTRY           — injected below; child-entry.ts entry guard
-//   TSX_DISABLE_CACHE             — injected below (M-24/F55): the child neither
+//   TSX_DISABLE_CACHE             — injected below (M-24/F55), for a child run
+//                                  from source: it neither
 //                                  reads nor writes tsx's on-disk transform
 //                                  cache, so a child with code execution
 //                                  cannot plant a module that the next child,
@@ -63,7 +65,7 @@ const CHILD_ENV_ALLOWLIST: ReadonlySet<string> = new Set([
   "AIKONOS_GATEWAY_THREAD_TTL_MS",
 ]);
 
-/** Returns an allowlist-only copy of env for the forked child (secrets absent from the allowlist are excluded by default, fail-closed) plus the injected AIKONOS_CHILD_ENTRY=1 marker and TSX_DISABLE_CACHE=1. */
+/** Returns an allowlist-only copy of env for the forked child (secrets absent from the allowlist are excluded by default, fail-closed) plus the injected AIKONOS_CHILD_ENTRY=1 marker, TSX_DISABLE_CACHE=1 and PI_CACHE_RETENTION=long. */
 export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {};
   for (const k of CHILD_ENV_ALLOWLIST) {
@@ -73,8 +75,14 @@ export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   }
   result["AIKONOS_CHILD_ENTRY"] = "1";
   result["TSX_DISABLE_CACHE"] = "1";
+  result["PI_CACHE_RETENTION"] = "long"; // applies only where the plan has longPromptCache
   return result;
 }
+
+// How long a child handed out by getOrSpawn is kept for the run its caller is
+// about to start. Only a bound: run() ends the claim, and a caller that never
+// gets that far (a refused turn) must not pin the slot for good.
+const CLAIM_MS = 30_000;
 
 // Minimum interval between plan re-resolves for a reused child. Bounds the extra
 // south RPCs under bursty reuse (e.g. rapid interactive messages) while keeping
@@ -149,6 +157,8 @@ export interface ChildHandle {
   // compared against a fresh resolve so a grant added after spawn triggers a
   // respawn (Approach A) — without this a long-lived child serves a stale tool set.
   allowedToolNames: string[];
+  // The plan asks for one-hour prompt cache writes, which cost more.
+  longPromptCache?: boolean;
   // The system prompt the child was spawned with. Compared on each idle reuse
   // alongside allowedToolNames — a persona edit takes effect on the next idle
   // reuse after PLAN_RECHECK_MS (same timing semantics as tool-allowlist refresh).
@@ -288,6 +298,21 @@ export interface SupervisorConfig {
   // one (tenant, user) may hold at once. Absent = half of maxChildren (min 1),
   // so one member with many agents never takes the slots everyone else needs.
   maxChildrenPerUser?: number;
+  // How long getOrSpawn waits for a slot when every child is busy. 0 = no wait.
+  queueMs: number;
+}
+
+// Callers that may wait at once, per slot. Beyond that a wait is not going to
+// end in time, and each waiter holds an open request.
+const QUEUE_PER_SLOT = 4;
+
+// A getOrSpawn caller waiting for a slot. Settled exactly once, by pumpQueue,
+// its timer or dispose.
+interface Waiter {
+  key: string;
+  identity: Identity;
+  admitted: () => void;
+  refused: (err: Error) => void;
 }
 
 // maxChildren/childTtlMs are no longer read from process.env here (F26) — they
@@ -309,6 +334,7 @@ export function defaultSupervisorConfig(): SupervisorConfig {
     cbWindowMs: 10_000,
     cbBlockMs: 30_000,
     maxEphemeralPerUser: 4,
+    queueMs: 0,
   };
 }
 
@@ -332,6 +358,7 @@ export interface SupervisorDeps {
     tokensOut: number;
     cacheRead: number;
     cacheWrite: number;
+    cacheWrite1h: number;
     cost: number;
     runId: string;
     sessionId: string;
@@ -354,12 +381,18 @@ export class ChildSupervisor {
   private readonly reserved = new Map<string, string>();
   // Spawns under way per key, so concurrent getOrSpawn callers share one child.
   private readonly inFlight = new Map<string, Promise<ChildHandle>>();
+  // Callers waiting for a slot, first come, first served.
+  private readonly waiting: Waiter[] = [];
   private readonly crashes = new Map<string, CrashRecord>();
   // F58: live branch children per `${tenantId} ${userId}`.
   private readonly ephemeralPerUser = new Map<string, number>();
   // F60: run ids in flight per child. The LLM-call budget is reset only when a
   // child goes from no run to one, so starting run B never zeroes live run A.
   private readonly activeRuns = new WeakMap<ChildHandle, Set<string>>();
+  // Expiry times of the claims getOrSpawn handed out and run() has not used yet.
+  // A caller awaits south RPCs between the two; without a claim the child looks
+  // idle in that gap, another user's spawn evicts it and the run never starts.
+  private readonly claims = new WeakMap<ChildHandle, number[]>();
   private readonly config: SupervisorConfig;
   private readonly reaper: ReturnType<typeof setInterval>;
 
@@ -392,8 +425,8 @@ export class ChildSupervisor {
   }
 
   // getOrSpawn returns an existing child for the key or forks a new one.
-  // Throws GatewayOverloadError when the cap is exceeded and no idle child
-  // can be evicted.
+  // Throws GatewayOverloadError when the cap is exceeded, no idle child can be
+  // evicted and none becomes free within queueMs.
   // agentSpec is optional — present for named-agent runs (/agui, ticker,
   // external) so the session plan honours the agent's skills and provider pin
   // (F203). Absent for a default-agent chat (the user's own grants).
@@ -402,10 +435,11 @@ export class ChildSupervisor {
     // under way: forkChild's children.set would otherwise overwrite the first
     // child, leaking it and its proxy registration.
     const racing = this.inFlight.get(key);
-    if (racing) return racing;
+    if (racing) return this.claimed(racing);
     const existing = this.children.get(key);
     if (existing) {
       existing.lastUsedAt = Date.now();
+      this.claim(existing);
       // Approach A: a long-lived child caches the FGA-derived tool allowlist from
       // spawn time, so a grant added since then would not take effect. Re-resolve
       // the plan and the provider credentials (throttled, idle-only) and respawn
@@ -421,14 +455,15 @@ export class ChildSupervisor {
           ]);
           const providerChanged = credsFingerprint(freshCreds) !== existing.credsFingerprint;
           if (
-            !existing.busy &&
+            // Our own claim is the one that may be there.
+            !this.inUse(existing, 1) &&
             (!sameToolSet(fresh.allowedToolNames, existing.allowedToolNames) ||
               fresh.systemPrompt !== existing.systemPrompt ||
               providerChanged)
           ) {
             // A concurrent caller already started the respawn during our awaits.
             const respawning = this.inFlight.get(key);
-            if (respawning) return respawning;
+            if (respawning) return this.claimed(respawning);
             const reason = providerChanged ? "llm provider changed" : "tool allowlist or persona changed";
             log.info({ key, reason }, "plan changed since spawn — respawning child");
             // Hold the slot this evict frees: the respawn below only registers
@@ -458,14 +493,33 @@ export class ChildSupervisor {
           log.warn({ key, err: String(err) }, "plan re-resolve failed — keeping existing child");
         }
       }
-      return existing;
+      if (this.children.get(key) === existing) return existing;
+      // It exited during the re-resolve, or a concurrent caller replaced it.
+      return this.getOrSpawn(key, identity, agentSpec);
     }
 
     return this.tracked(key, async () => {
       this.checkCircuitBreaker(key);
-      await this.enforceCapBefore(key, identity);
+      await this.waitForSlot(key, identity);
       return this.spawn(key, identity, agentSpec);
     });
+  }
+
+  private claim(handle: ChildHandle): void {
+    this.claims.set(handle, [...(this.claims.get(handle) ?? []), Date.now() + CLAIM_MS]);
+  }
+
+  private async claimed(spawning: Promise<ChildHandle>): Promise<ChildHandle> {
+    const handle = await spawning;
+    this.claim(handle);
+    return handle;
+  }
+
+  // inUse: a run is in flight on the child, or more than `own` callers are about
+  // to start one. Only a child that is not in use may be evicted.
+  private inUse(handle: ChildHandle, own = 0): boolean {
+    const now = Date.now();
+    return handle.busy || (this.claims.get(handle) ?? []).filter((t) => t > now).length > own;
   }
 
   // Runs fn and publishes its promise as the key's in-flight spawn before fn's
@@ -536,7 +590,7 @@ export class ChildSupervisor {
       // it could never trip on a second attempt. For the same reason the crash
       // record onChildExit writes for this key is unreadable dead weight — dropped
       // below, or this.crashes would grow by one entry per branch ever spawned.
-      await this.enforceCapBefore(key, identity);
+      this.enforceCapBefore(key, identity);
       onAdmitted?.();
 
       // isSubagentBranch:true unconditionally — withEphemeralChild is the sole
@@ -591,8 +645,10 @@ export class ChildSupervisor {
   }
 
   markIdle(handle: ChildHandle): void {
+    this.claims.delete(handle);
     handle.busy = false;
     handle.lastUsedAt = Date.now();
+    this.slotMayBeFree();
   }
 
   // run sends a prompt to the child, marks it busy for the duration, and routes
@@ -606,6 +662,13 @@ export class ChildSupervisor {
     prompt: { runId: string; threadId: string; text: string; sessionId?: string; history?: ConvMessage[]; activateSkillName?: string; activateSkillNames?: string[]; userInstructions?: string },
     onEvent: (evt: TextDeltaEvent | ToolStartEvent | ToolEndEvent | UsageEvent | DoneEvent | ErrorEvent) => void,
   ): Promise<void> {
+    // Gone since getOrSpawn (crashed, or its agent was stopped). A message to it
+    // would be dropped and its exit event has already fired, so this run would
+    // wait forever.
+    if (this.children.get(handle.key)?.link !== handle.link) {
+      return Promise.reject(failedPreconditionError("The chat was restarted before it could answer. Please send your message again."));
+    }
+    this.claims.get(handle)?.shift();
     this.markBusy(handle);
     const { runId } = prompt;
     // The LLM-call budget is per RUN, but children are pooled and reused across
@@ -648,7 +711,10 @@ export class ChildSupervisor {
         // triggering Node's MaxListenersExceededWarning after ~10 concurrent runs.
         handle.link.offExit(exitHandler);
         runs.delete(runId);
-        this.markIdle(handle);
+        // Another run on this child keeps it busy.
+        handle.busy = runs.size > 0;
+        handle.lastUsedAt = Date.now();
+        if (!handle.busy) this.slotMayBeFree();
         fn();
       };
 
@@ -699,6 +765,7 @@ export class ChildSupervisor {
 
   dispose(): void {
     clearInterval(this.reaper);
+    for (const w of this.waiting.splice(0)) w.refused(new GatewayOverloadError());
     for (const [key] of this.children) {
       this.evict(key, "supervisor dispose");
     }
@@ -720,7 +787,7 @@ export class ChildSupervisor {
   // The broker refuses its next tool call anyway; this ends the LLM loop too.
   evictIdleForAgent(agentId: string, reason: string, includeBusy = false): void {
     for (const [key, handle] of this.children) {
-      if ((handle.agentId === agentId || handle.agentId === `agent:${agentId}`) && (includeBusy || !handle.busy)) {
+      if ((handle.agentId === agentId || handle.agentId === `agent:${agentId}`) && (includeBusy || !this.inUse(handle))) {
         this.evict(key, reason);
       }
     }
@@ -796,6 +863,9 @@ export class ChildSupervisor {
         tokensOut,
         cacheRead,
         cacheWrite,
+        // Taken from the plan, not from the child: with the long cache on, every
+        // write of the request is a one-hour write.
+        cacheWrite1h: handle.longPromptCache ? cacheWrite : 0,
         cost: usageNumber(msg.cost, MAX_USAGE_COST_PER_CALL, false),
         runId: String(msg.runId).slice(0, 256),
         sessionId,
@@ -826,6 +896,7 @@ export class ChildSupervisor {
       return await this.forkChild(key, identity, agentSpec, isSubagentBranch);
     } finally {
       this.reserved.delete(key);
+      this.slotMayBeFree(); // a failed spawn gives its slot back
     }
   }
 
@@ -937,6 +1008,7 @@ export class ChildSupervisor {
         lastUsedAt: Date.now(),
         busy: false,
         allowedToolNames: plan.allowedToolNames,
+        longPromptCache: plan.longPromptCache === true,
         systemPrompt: plan.systemPrompt,
         credsFingerprint: credsFingerprint(creds),
         lastPlanCheckAt: Date.now(),
@@ -958,6 +1030,7 @@ export class ChildSupervisor {
       };
 
       this.children.set(key, handle);
+      this.claim(handle);
       // Release the reservation the instant the handle is countable. A window
       // where the key sits in BOTH maps inflates the count into the LRU branch,
       // and the arriving caller's victim would be this very child — killed
@@ -984,6 +1057,7 @@ export class ChildSupervisor {
 
     log.warn({ key }, "child exited — removing from pool");
     this.children.delete(key);
+    this.slotMayBeFree();
     handle.bridgeServer.dispose();
     this.proxy.unregister(handle.proxyToken);
 
@@ -1009,6 +1083,68 @@ export class ChildSupervisor {
     }
   }
 
+  // waitForSlot is enforceCapBefore for the pooled path: when every child is
+  // busy it waits its turn for up to queueMs, because most answers take seconds
+  // and a short wait is better than an error. Branches never wait — they run
+  // inside a chat that holds a slot itself, so waiting ones could block each other.
+  private async waitForSlot(key: string, identity: Identity): Promise<void> {
+    if (this.waiting.length === 0) {
+      try {
+        return this.enforceCapBefore(key, identity);
+      } catch (err) {
+        if (this.config.queueMs === 0 || !(err instanceof GatewayOverloadError) || err instanceof BranchQuotaError) throw err;
+      }
+    }
+    // F58: a place in the queue counts against the caller's share as a child
+    // does, so one member cannot fill the queue either.
+    const owner = ownerOf(identity);
+    if (this.waiting.length >= this.config.maxChildren * QUEUE_PER_SLOT) throw new GatewayOverloadError();
+    if (this.waiting.filter((w) => ownerOf(w.identity) === owner).length >= this.perUserShare()) {
+      throw new BranchQuotaError(this.perUserShare(), "chats and subtasks");
+    }
+    return new Promise<void>((admitted, refused) => {
+      const waiter: Waiter = {
+        key,
+        identity,
+        admitted: () => (clearTimeout(timer), admitted()),
+        refused: (err) => (clearTimeout(timer), refused(err)),
+      };
+      const timer = setTimeout(() => {
+        this.waiting.splice(this.waiting.indexOf(waiter), 1);
+        log.warn({ key, waiting: this.waiting.length }, "no child became free in time");
+        refused(new GatewayOverloadError());
+      }, this.config.queueMs);
+      this.waiting.push(waiter);
+      this.slotMayBeFree();
+    });
+  }
+
+  // Lets waiters in after the current step is done, never inside it: a respawn
+  // evicts a child and reserves the same slot in two statements.
+  private slotMayBeFree(): void {
+    if (this.waiting.length > 0) queueMicrotask(() => this.pumpQueue());
+  }
+
+  private pumpQueue(): void {
+    for (let w = this.waiting[0]; w; w = this.waiting[0]) {
+      try {
+        this.enforceCapBefore(w.key, w.identity);
+      } catch (err) {
+        // Still full: the first in line keeps its place.
+        if (err instanceof GatewayOverloadError && !(err instanceof BranchQuotaError)) return;
+        this.waiting.shift();
+        w.refused(err as Error);
+        continue;
+      }
+      this.waiting.shift();
+      w.admitted();
+    }
+  }
+
+  private perUserShare(): number {
+    return this.config.maxChildrenPerUser ?? Math.max(1, Math.floor(this.config.maxChildren / 2));
+  }
+
   // enforceCapBefore grants newKey a slot, or throws GatewayOverloadError.
   //
   // WHY in-flight reservations count: children.set(key, handle) lands two awaits
@@ -1024,13 +1160,13 @@ export class ChildSupervisor {
   // frees one of its OWN idle children, never another user's; with none idle it
   // is refused with BranchQuotaError (429). Counted from children + reserved
   // rather than a counter, so no spawn, evict or crash path can drift it.
-  private async enforceCapBefore(newKey: string, identity: Identity): Promise<void> {
+  private enforceCapBefore(newKey: string, identity: Identity): void {
     const owner = ownerOf(identity);
-    const perUser = this.config.maxChildrenPerUser ?? Math.max(1, Math.floor(this.config.maxChildren / 2));
+    const perUser = this.perUserShare();
     const mine = [...this.children.values()].filter((h) => ownerOf(h) === owner);
     const live = mine.length + [...this.reserved.values()].filter((o) => o === owner).length;
     if (live >= perUser) {
-      const ownIdle = mine.filter((h) => !h.busy).sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
+      const ownIdle = mine.filter((h) => !this.inUse(h)).sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
       if (!ownIdle) {
         log.warn({ tenantId: identity.tenantId, userId: identity.userId, live }, "child refused: per-user pool share reached");
         throw new BranchQuotaError(perUser, "chats and subtasks");
@@ -1047,7 +1183,7 @@ export class ChildSupervisor {
 
     // Try to LRU-evict an idle child.
     const idleByAge = [...this.children.entries()]
-      .filter(([, h]) => !h.busy)
+      .filter(([, h]) => !this.inUse(h))
       .sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt);
 
     const victim = idleByAge[0];
@@ -1066,6 +1202,7 @@ export class ChildSupervisor {
     if (!handle) return;
 
     this.children.delete(key);
+    this.slotMayBeFree();
     handle.bridgeServer.dispose();
     this.proxy.unregister(handle.proxyToken);
 
@@ -1080,7 +1217,7 @@ export class ChildSupervisor {
   private reapIdle(): void {
     const now = Date.now();
     for (const [key, handle] of this.children) {
-      if (!handle.busy && now - handle.lastUsedAt >= this.config.childTtlMs) {
+      if (!this.inUse(handle) && now - handle.lastUsedAt >= this.config.childTtlMs) {
         this.evict(key, "idle TTL");
       }
     }
@@ -1092,13 +1229,20 @@ export class ChildSupervisor {
 // Wraps child_process.fork into a ParentLink. The forked process runs
 // child-entry.ts with the scrubbed env.
 
-// The gateway runs via tsx (no compile step — see agent-gateway/Dockerfile), so
-// the fork target is the .ts source and the child must load the tsx ESM hook via
-// execArgv, otherwise a plain node child cannot parse TypeScript.
-const CHILD_ENTRY_PATH = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "child-entry.ts",
-);
+// The image holds the child bundled into one file (`npm run build:child`), which
+// starts several times faster than the sources and shares nothing writable with
+// other children. Without a bundle (development, tests) the fork target is the
+// .ts source, which needs the tsx ESM hook.
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** The file to fork for a child and the node flags it needs. */
+export function childEntry(bundle = join(HERE, "../../dist/child-entry.mjs")): { path: string; execArgv: string[] } {
+  return existsSync(bundle)
+    ? { path: bundle, execArgv: [] }
+    : { path: join(HERE, "child-entry.ts"), execArgv: ["--import", "tsx"] };
+}
+
+const CHILD_ENTRY = childEntry();
 
 // ProcessChannel wraps a real ChildProcess as a Channel.
 export class ProcessChannel {
@@ -1129,12 +1273,12 @@ export class ProcessChannel {
   }
 }
 
-/** Production child factory: forks child-entry.ts with the scrubbed env via tsx and wraps the process as a ParentLink with removable per-run exit handlers. */
+/** Production child factory: forks the child entry with the scrubbed env and wraps the process as a ParentLink with removable per-run exit handlers. */
 export function defaultSpawnChild(opts: SpawnChildOptions): ParentLink {
-  const proc = fork(CHILD_ENTRY_PATH, [], {
+  const proc = fork(CHILD_ENTRY.path, [], {
     env: opts.env,
     serialization: "json",
-    execArgv: ["--import", "tsx"],
+    execArgv: CHILD_ENTRY.execArgv,
   });
   const channel = new ProcessChannel(proc);
   const link = new ParentLink(channel);

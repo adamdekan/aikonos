@@ -2,6 +2,7 @@ import { ref } from "vue";
 import { runAgui } from "../api/agui.js";
 import { findRun, attachRun, stopRuns } from "../api/chatRuns.js";
 import { useToast } from "../components/ui/useToast.js";
+import { recentTurns } from "../lib/recentTurns.js";
 import { uuid } from "../lib/uuid.js";
 import { usePrefsStore } from "../store/prefs.js";
 
@@ -15,6 +16,10 @@ const LOOKUP_TIMEOUT_MS = 10_000;
 // A message is sent once it is saved, or after this long.
 const SAVE_WAIT_MS = 5_000;
 const STOP_RETRY_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
+
+// How often a growing answer is redrawn. A redraw costs more the longer the
+// answer is; one per token would keep a long answer behind the stream.
+const TEXT_FLUSH_MS = 100;
 
 const LOST_ERROR = {
   // The run is over or was never received: only sending again helps.
@@ -127,6 +132,7 @@ export function useAguiRun({
 
   // The run no longer drives this view.
   function release(run) {
+    run.flushText?.();
     run.over = true;
     if (current !== run) return;
     current = null;
@@ -146,6 +152,17 @@ export function useAguiRun({
 
   function makeHandlers(run) {
     let assistantMsg = null;
+    let pendingText = "";
+    let flushTimer = null;
+
+    run.flushText = () => {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+      if (!pendingText || run.over) return;
+      if (!assistantMsg) assistantMsg = currentAssistant();
+      assistantMsg.text += pendingText;
+      pendingText = "";
+    };
 
     function newAssistant() {
       run.messages.push({ role: "assistant", text: "", tools: [], error: null, ...(run.runId ? { runId: run.runId } : {}) });
@@ -180,8 +197,11 @@ export function useAguiRun({
       },
 
       onText(delta) {
-        if (!assistantMsg) assistantMsg = currentAssistant();
-        assistantMsg.text += delta;
+        pendingText += delta;
+        if (flushTimer) return;
+        // The first piece shows at once, what follows within the interval together.
+        run.flushText();
+        flushTimer = setTimeout(run.flushText, TEXT_FLUSH_MS);
       },
 
       onTextEnd() {
@@ -371,9 +391,14 @@ export function useAguiRun({
       },
     };
 
-    // Nothing a run sends after it is over may touch the view.
+    // Nothing a run sends after it is over may touch the view. Any other event
+    // comes after the text before it, so that text is shown first.
     return Object.fromEntries(
-      Object.entries(handlers).map(([name, fn]) => [name, (...args) => (run.over ? undefined : fn(...args))]),
+      Object.entries(handlers).map(([name, fn]) => [name, (...args) => {
+        if (run.over) return undefined;
+        if (name !== "onText") run.flushText();
+        return fn(...args);
+      }]),
     );
   }
 
@@ -394,6 +419,7 @@ export function useAguiRun({
       if (!run.over) console.warn("chat stream broke", err);
     } finally {
       clearInterval(watchdog);
+      run.flushText();
       // A connection given up on must not keep delivering beside the next one.
       controller.abort();
     }
@@ -562,9 +588,9 @@ export function useAguiRun({
     else await withTimeout(persistSessionMessages(), SAVE_WAIT_MS).catch(() => {});
     if (run.over) return;
 
-    const history = priorMessages
+    const history = recentTurns(priorMessages
       .filter((m) => (m.role === "user" || m.role === "assistant") && m.text)
-      .map((m) => ({ role: m.role, content: m.text }));
+      .map((m) => ({ role: m.role, content: m.text })));
 
     // Per-user agent instructions (settings modal) ride every run; the gateway
     // folds them into the system prompt when the thread session is created.

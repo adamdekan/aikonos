@@ -76,6 +76,8 @@ func newPDFExtractHandler(cfg Config) Handler {
 		// "text" field is untrusted external text; a match annotates the
 		// result but never blocks/alters it.
 		annotateInjectionFlags(out, text)
+		capResultText(out, "text")
+		capResultList(out, "tables")
 		return out, int64(len(text)/1024) + 1, nil
 	}
 }

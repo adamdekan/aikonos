@@ -123,6 +123,21 @@ func TestCostMicrosFor_PerModelPricing(t *testing.T) {
 			want: 3_000_000 + 600_000 + 3_750_000,
 		},
 		{
+			// 0.6M of the 1M written is kept for an hour: 0.4M @3.75 + 0.6M @6
+			name: "one-hour cache writes cost twice the input rate", provider: pricedProvider(perMTok),
+			req: &brokerv1.EmitLlmUsageRequest{
+				Model: "gpt-4o", CacheWrite: 1_000_000, CacheWrite_1H: 600_000,
+			},
+			want: 1_500_000 + 3_600_000,
+		},
+		{
+			name: "a one-hour part larger than the total is capped", provider: pricedProvider(perMTok),
+			req: &brokerv1.EmitLlmUsageRequest{
+				Model: "gpt-4o", CacheWrite: 1_000_000, CacheWrite_1H: 5_000_000,
+			},
+			want: 6_000_000,
+		},
+		{
 			// input side (in + cache_read) = 100k → below the first tier
 			name: "below the first tier keeps base rates", provider: pricedProvider(tiered),
 			req:  &brokerv1.EmitLlmUsageRequest{Model: "gpt-4o", TokensIn: 100_000, TokensOut: 100_000},

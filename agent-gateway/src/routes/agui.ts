@@ -35,7 +35,7 @@ import { personalSkillBundleEntries, type PersonalSkillSouth } from "../pi/sessi
 import { matchMemoryConcepts, mergeRecall, type MemoryConceptLike, type RecallVia } from "../pi/memory-match.js";
 import { semanticRecall } from "../pi/memory-semantic.js";
 import { USER_INSTRUCTIONS_MAX_CHARS } from "../pi/system-prompt.js";
-import { validateHistory } from "../history-validation.js";
+import { recentHistory, validateHistory } from "../history-validation.js";
 import { log } from "../log.js";
 import { isAccessRevoked, sendError, trimmedErrorMessage } from "../http-errors.js";
 
@@ -569,7 +569,7 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
     // Validate history[] BEFORE the SSE hijack, same caps as the external
     // :8090 surface —
     // a malformed/oversized history must never reach the child.
-    const historyValidation = validateHistory(body.history);
+    const historyValidation = validateHistory(recentHistory(body.history));
     if (!historyValidation.ok) {
       reply.code(400).send({ error: historyValidation.error });
       return null;

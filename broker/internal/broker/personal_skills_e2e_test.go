@@ -291,8 +291,8 @@ func TestPersonalSkillsE2E_NoNewMigrations(t *testing.T) {
 	// 054 is revocation_epoch, 055 is default_agent, 056 is agent_status,
 	// 062 is scheduled_runs_pin_claim, 063 is plan_step_consumed, 064 is
 	// scim_token_expiry, 065 is alerts_retention, 066 is
-	// spend_rate_limit_keys.
-	const knownMaxMigration = 66
+	// spend_rate_limit_keys, 067 is llm_usage_session_index.
+	const knownMaxMigration = 67
 
 	entries, err := os.ReadDir(migrationsDir)
 	if err != nil {

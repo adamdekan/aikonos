@@ -3,14 +3,19 @@ package audit
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"go.uber.org/zap"
@@ -86,6 +91,9 @@ type objMeta struct {
 type objectStore interface {
 	list(ctx context.Context, prefix string) ([]objMeta, error)
 	get(ctx context.Context, key string) ([]byte, error)
+	// listRange lists, in key order, the objects under prefix with a key after
+	// from and before to. It stops at limit objects; more says some were left.
+	listRange(ctx context.Context, prefix, from, to string, limit int) (objs []objMeta, more bool, err error)
 }
 
 // minioStore is the thin production wrapper around minio-go.
@@ -109,6 +117,29 @@ func (m *minioStore) list(ctx context.Context, prefix string) ([]objMeta, error)
 		out = append(out, objMeta{key: obj.Key, lastModified: obj.LastModified})
 	}
 	return out, nil
+}
+
+func (m *minioStore) listRange(ctx context.Context, prefix, from, to string, limit int) ([]objMeta, bool, error) {
+	ctx, cancel := context.WithCancel(ctx) // ends the listing when we stop reading it
+	defer cancel()
+	var out []objMeta
+	for obj := range m.client.ListObjects(ctx, m.bucket, minio.ListObjectsOptions{
+		Prefix:     prefix,
+		Recursive:  true,
+		StartAfter: from,
+	}) {
+		if obj.Err != nil {
+			return nil, false, obj.Err
+		}
+		if obj.Key >= to {
+			break
+		}
+		if len(out) >= limit {
+			return out, true, nil
+		}
+		out = append(out, objMeta{key: obj.Key, lastModified: obj.LastModified})
+	}
+	return out, false, nil
 }
 
 func (m *minioStore) get(ctx context.Context, key string) ([]byte, error) {
@@ -176,34 +207,54 @@ func (r *Reader) Query(ctx context.Context, tenant string, f QueryFilter) ([]*au
 		}
 	}
 	prefix := keySegment(tenant) + "/"
-	metas, err := r.listNewest(ctx, prefix, prefix, listF, nil)
-	if err != nil {
-		r.logger.Warn("audit reader: list objects failed", zap.String("tenant", tenant), zap.Error(err))
-		return nil, "", true, err
-	}
-
-	var oldest objMeta
-	if len(metas) > 0 {
-		oldest = metas[len(metas)-1]
-	}
+	want := pageLimit(f.Limit) + 1
+	var (
+		events  []*auditv1.AuditEvent
+		skipped int
+		read    = map[string]bool{} // keys already read or passed over
+		oldest  objMeta             // set once a listing was cut at maxScanObjects
+	)
 	// Read in the order filterAndPage pages by (event id, newest first), in
 	// growing batches, and stop once one event more than the page matched: older
 	// objects cannot be on this page. The day directories alone do not give that
 	// order around midnight.
-	sort.SliceStable(metas, func(i, j int) bool { return path.Base(metas[i].key) > path.Base(metas[j].key) })
-	want := pageLimit(f.Limit) + 1
-	var events []*auditv1.AuditEvent
-	skipped := 0
-	for start, size := 0, want; start < len(metas) && len(events) < want; {
-		end := min(start+size, len(metas))
-		got, failed := r.getEvents(ctx, metas[start:end])
-		skipped += failed
-		for _, ev := range got {
-			if matches(ev, f) {
-				events = append(events, ev)
+	readNewest := func(metas []objMeta) {
+		metas = slices.DeleteFunc(metas, func(m objMeta) bool { return read[m.key] })
+		sort.SliceStable(metas, func(i, j int) bool { return path.Base(metas[i].key) > path.Base(metas[j].key) })
+		for start, size := 0, want; start < len(metas) && len(events) < want; {
+			end := min(start+size, len(metas))
+			got, failed := r.getEvents(ctx, metas[start:end])
+			skipped += failed
+			for _, ev := range got {
+				if matches(ev, f) {
+					events = append(events, ev)
+				}
 			}
+			start, size = end, size*2
 		}
-		start, size = end, size*2
+		for _, m := range metas {
+			read[m.key] = true
+		}
+	}
+
+	// Listing every key of a busy day is the slow part, and most pages need only
+	// the newest few of them, so try those first.
+	recent, err := r.listRecent(ctx, prefix, want, listF)
+	if err != nil {
+		r.logger.Warn("audit reader: list objects failed", zap.String("tenant", tenant), zap.Error(err))
+		return nil, "", true, err
+	}
+	readNewest(recent)
+	if len(events) < want {
+		metas, err := r.listNewest(ctx, prefix, prefix, listF, nil)
+		if err != nil {
+			r.logger.Warn("audit reader: list objects failed", zap.String("tenant", tenant), zap.Error(err))
+			return nil, "", true, err
+		}
+		if len(metas) >= maxScanObjects {
+			oldest = metas[len(metas)-1]
+		}
+		readNewest(metas)
 	}
 	if skipped > 0 {
 		r.logger.Warn("audit reader: query results incomplete, objects skipped", zap.String("tenant", tenant), zap.Int("skipped", skipped))
@@ -214,10 +265,98 @@ func (r *Reader) Query(ctx context.Context, tenant string, f QueryFilter) ([]*au
 		next = page[len(page)-1].OccurredAt.AsTime().UTC().Format(dayLayout) + "|" + next
 	}
 	// A capped listing with a short page (sparse filter) must not end paging: continue from the oldest scanned key.
-	if next == "" && len(metas) >= maxScanObjects {
+	if next == "" && oldest.key != "" {
 		next = strings.TrimPrefix(path.Dir(oldest.key), prefix) + "|" + strings.TrimSuffix(path.Base(oldest.key), ".json")
 	}
 	return page, next, true, nil
+}
+
+// listRecent looks back between recentMin and recentMax, in at most
+// recentProbes listings of at most recentKeys keys (one page of a listing).
+const (
+	recentMin    = 5 * time.Minute
+	recentMax    = 48 * time.Hour
+	recentProbes = 8
+	recentKeys   = 999
+)
+
+// newestPossible is the latest time an event of f's page can have: now, the end
+// of f's time range or the time in the cursor's UUIDv7, whichever is first.
+func newestPossible(f QueryFilter) time.Time {
+	until := time.Now()
+	if !f.EndTime.IsZero() {
+		// EndTime may be the bare day of a cursor, so take that whole day.
+		if end := f.EndTime.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1); end.Before(until) {
+			until = end
+		}
+	}
+	if id, err := uuid.Parse(f.Cursor); err == nil && id.Version() == 7 {
+		if at := time.UnixMilli(int64(binary.BigEndian.Uint64(id[:8]) >> 16)); at.Before(until) {
+			until = at
+		}
+	}
+	return until.UTC()
+}
+
+// listRecent returns every object newer than some moment, chosen so that there
+// are at least want of them but not more than one listing page: it looks back
+// further when it finds too few and less far when it finds too many. It returns
+// fewer than want, or none, when no such moment turned up.
+func (r *Reader) listRecent(ctx context.Context, prefix string, want int, f QueryFilter) ([]objMeta, error) {
+	until := newestPossible(f)
+	var found []objMeta
+	short, long := time.Duration(0), time.Duration(0) // known to give too few, too many
+	back := recentMin
+	for range recentProbes {
+		objs, tooMany, err := r.listSince(ctx, prefix, until.Add(-back), until, f)
+		switch {
+		case err != nil:
+			return nil, err
+		case tooMany:
+			long = back
+		case len(objs) >= want || back >= recentMax:
+			return objs, nil
+		default:
+			found, short = objs, back
+		}
+		switch {
+		case long == 0:
+			back = recentMax
+		case short == 0:
+			back = long / 8
+		default: // halfway on a log scale
+			back = time.Duration(math.Sqrt(float64(short) * float64(long)))
+		}
+	}
+	return found, nil
+}
+
+// listSince lists the objects of f's page range with an event id made at or
+// after since; tooMany says there are more than recentKeys. Ids are UUIDv7, so
+// within a day directory that is one key range. The day before since is looked
+// at too: an event is filed under the day it occurred, and can get its id
+// shortly after midnight.
+func (r *Reader) listSince(ctx context.Context, prefix string, since, until time.Time, f QueryFilter) (out []objMeta, tooMany bool, err error) {
+	ms := fmt.Sprintf("%012x", since.UnixMilli())
+	first := since.Truncate(24*time.Hour).AddDate(0, 0, -1)
+	// The hour covers another broker whose clock runs ahead of this one.
+	for day := until.Add(time.Hour).Truncate(24 * time.Hour); !day.Before(first); day = day.AddDate(0, 0, -1) {
+		rel := day.Format(dayLayout)
+		if dateDirOutside(rel, f) {
+			continue
+		}
+		dir := prefix + rel + "/"
+		to := prefix + rel + "0" // just past the directory: '0' follows '/'
+		if f.Cursor != "" {
+			to = dir + f.Cursor + ".json"
+		}
+		objs, more, err := r.store.listRange(ctx, dir, dir+ms[:8]+"-"+ms[8:], to, recentKeys-len(out))
+		if err != nil || more {
+			return nil, more, err
+		}
+		out = append(out, objs...)
+	}
+	return out, false, nil
 }
 
 // getEvents reads and decodes the listed objects, readWorkers at a time, keeping

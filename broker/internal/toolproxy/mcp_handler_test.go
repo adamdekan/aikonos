@@ -91,6 +91,18 @@ func TestInvokeMCP_CallsToolAndReturnsContent(t *testing.T) {
 	if res.Output["content"] != "result of echo" {
 		t.Errorf("content = %q, want %q", res.Output["content"], "result of echo")
 	}
+
+	// A large answer is cut and says so.
+	fake.toolResults["echo"] = strings.Repeat("x", maxContentChars+10)
+	res, err = proxy.Invoke(context.Background(), Request{
+		ToolID: "mcp:" + connID + ":echo", Args: map[string]any{"input": "hello"}, TenantID: "tenant-1",
+	})
+	if err != nil || !res.Success {
+		t.Fatalf("Invoke: %v %+v", err, res)
+	}
+	if got := res.Output["content"].(string); len(got) != maxContentChars || res.Output["content_length"] != maxContentChars+10 || res.Output["truncated"] != true {
+		t.Errorf("content is %d bytes, output says length %v, truncated %v", len(got), res.Output["content_length"], res.Output["truncated"])
+	}
 }
 
 // TestInvokeMCP_BearerAttached verifies the bearer token is sent to the server

@@ -151,6 +151,7 @@ test("reason failover: default provider 500 → the tenant fallback answers, and
     tokensOut: 2,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     // No run context on this bridge (built without a usageRunId) — the emit
     // still records, attributed by source alone.
@@ -269,6 +270,7 @@ test("vision failover: default-vision provider 500 → a vision-capable fallback
     tokensOut: 2,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     // No run context on this bridge (built without a usageRunId) — the emit
     // still records, attributed by source alone.

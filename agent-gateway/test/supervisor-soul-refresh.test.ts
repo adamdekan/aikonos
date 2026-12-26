@@ -205,6 +205,7 @@ test("soul-refresh: idle child IS respawned when systemPrompt changed (allowlist
   setPrompt("You are a terse expert who always responds in bullet points.");
   // Bypass the throttle window.
   h1.lastPlanCheckAt = 0;
+  supervisor.markIdle(h1); // its first run is over
 
   const h2 = await supervisor.getOrSpawn(key, identity);
   assert.equal(records.length, 2, "systemPrompt change must respawn the child");
@@ -243,6 +244,7 @@ test("soul-refresh: changed tool allowlist still triggers respawn (regression)",
   const h1 = await supervisor.getOrSpawn(key, identity);
   setSkills(["web.fetch", "doc.write"]);
   h1.lastPlanCheckAt = 0;
+  supervisor.markIdle(h1);
 
   const h2 = await supervisor.getOrSpawn(key, identity);
   assert.equal(records.length, 2, "tool allowlist change must still respawn");
@@ -273,12 +275,14 @@ test("provider-refresh: idle child IS respawned when the resolved LLM credential
   // Still inside the throttle window — no recheck yet.
   assert.equal(await supervisor.getOrSpawn(key, identity), h1, "no recheck before PLAN_RECHECK_MS");
   h1.lastPlanCheckAt = 0;
+  supervisor.markIdle(h1);
   const h2 = await supervisor.getOrSpawn(key, identity);
   assert.equal(records.length, 2, "a changed api key must respawn the child");
   assert.notEqual(h2, h1);
 
   creds = { ...creds, upstreamBaseUrl: "https://api.openai.com/v1" };
   h2.lastPlanCheckAt = 0;
+  supervisor.markIdle(h2);
   const h3 = await supervisor.getOrSpawn(key, identity);
   assert.equal(records.length, 3, "a changed endpoint must respawn the child");
   assert.notEqual(h3, h2);

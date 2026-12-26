@@ -41,11 +41,24 @@ const userStore = useUserStore();
 const inboxStore = useInboxStore();
 const agentsStore = useAgentsStore();
 
+// Every inbox check is a database read and an audit event, so a tab nobody looks
+// at does not ask; it catches up when it is shown again.
+const INBOX_POLL_MS = 30_000;
 let pollTimer = null;
+let checkedAt = 0;
+
+function checkInbox() {
+  if (document.hidden) return;
+  checkedAt = Date.now();
+  inboxStore.refresh();
+}
+function onVisibilityChange() {
+  if (Date.now() - checkedAt >= INBOX_POLL_MS) checkInbox();
+}
 
 onMounted(() => {
   refreshAdminStatus();
-  inboxStore.refresh();
+  checkInbox();
   agentsStore.refresh();
   listConnectorProviders()
     .then((data) => {
@@ -61,12 +74,12 @@ onMounted(() => {
     .catch(() => {
       grantedSkills.value = [];
     });
-  pollTimer = setInterval(() => {
-    inboxStore.refresh();
-  }, 15000);
+  pollTimer = setInterval(checkInbox, INBOX_POLL_MS);
+  document.addEventListener("visibilitychange", onVisibilityChange);
 });
 
 onUnmounted(() => {
+  document.removeEventListener("visibilitychange", onVisibilityChange);
   if (pollTimer !== null) {
     clearInterval(pollTimer);
     pollTimer = null;

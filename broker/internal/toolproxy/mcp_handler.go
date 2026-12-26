@@ -185,6 +185,7 @@ func (p *Proxy) invokeMCP(ctx context.Context, req Request) (*Result, error) {
 		"tool":     toolName,
 		"server":   conn.URL,
 	}
+	capResultText(out, "content")
 	return &Result{Success: !isErr, Output: out, CostUnits: 1}, nil
 }
 

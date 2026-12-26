@@ -49,6 +49,12 @@ function parsePositiveInt(env: Record<string, string | undefined>, name: string,
   return n;
 }
 
+function parsePromptCacheTtl(env: Record<string, string | undefined>, name: string): "5m" | "1h" {
+  const raw = env[name] || "1h";
+  if (raw !== "5m" && raw !== "1h") throw new Error(`invalid ${name}="${raw}": expected 5m or 1h`);
+  return raw;
+}
+
 // Same as parsePositiveInt but admits 0, for vars where 0 means "disabled"
 // (maxLlmCallsPerRun, approvalTimeoutMs). Negatives and NaN are still rejected —
 // they have no meaning and would silently disable the guard.
@@ -130,10 +136,15 @@ export interface Config {
   // Idle TTL for persistent thread sessions (ms). A session not used for this
   // long is evicted so its OIDC bearer becomes GC-eligible. Default 30 minutes.
   threadTtlMs: number;
+  // How long the provider keeps the prompt cache of Claude models.
+  promptCacheTtl: "5m" | "1h";
   // ChildSupervisor pool cap and idle-eviction TTL (ms). Consumed by
   // src/ipc/supervisor.ts via the injected SupervisorConfig override — env is
-  // no longer read directly at that layer (F26).
-  maxChildren: number;
+  // no longer read directly at that layer (F26). maxChildren undefined = "auto":
+  // as many as the container's limits allow (src/ipc/capacity.ts).
+  maxChildren?: number | undefined;
+  // How long a chat may wait for a free child when all are busy. 0 = refuse at once.
+  childQueueMs: number;
   childTtlMs: number;
   // NATS url for the audit consumer (src/audit/stream.ts). Preserves the
   // legacy NATS_URL fallback; an explicit empty string disables the consumer.
@@ -229,7 +240,11 @@ export function buildConfig(env: Record<string, string | undefined>): Config {
     externalBaseUrl: get(env, "AIKONOS_EXTERNAL_BASE_URL", "").trim().replace(/\/+$/, ""),
     connectorsRedirectUri: get(env, "AIKONOS_CONNECTORS_REDIRECT_URI", "").trim(),
     threadTtlMs: parsePositiveInt(env, "AIKONOS_GATEWAY_THREAD_TTL_MS", "1800000"),
-    maxChildren: parsePositiveInt(env, "AIKONOS_GATEWAY_MAX_CHILDREN", "32"),
+    promptCacheTtl: parsePromptCacheTtl(env, "AIKONOS_LLM_PROMPT_CACHE_TTL"),
+    maxChildren: ["", "auto"].includes(env["AIKONOS_GATEWAY_MAX_CHILDREN"] ?? "auto")
+      ? undefined
+      : parsePositiveInt(env, "AIKONOS_GATEWAY_MAX_CHILDREN", ""),
+    childQueueMs: parseNonNegativeInt(env, "AIKONOS_GATEWAY_QUEUE_MS", "10000"),
     childTtlMs: parsePositiveInt(env, "AIKONOS_GATEWAY_CHILD_TTL_MS", "1800000"),
     // NATS_URL is the legacy fallback name; AIKONOS_NATS_URL takes precedence.
     // An explicit empty string at either level is preserved (disables the

@@ -109,6 +109,7 @@ export interface EmitEmbeddingUsageRequest {
   tokensOut: number;
   cacheRead: number;
   cacheWrite: number;
+  cacheWrite1h: number;
   cost: number;
   runId: string;
   sessionId: string;
@@ -224,6 +225,7 @@ export async function semanticRecall<T extends MemoryConceptLike>(
         tokensOut: 0,
         cacheRead: 0,
         cacheWrite: 0,
+        cacheWrite1h: 0,
         cost: 0,
         runId,
         sessionId: "",

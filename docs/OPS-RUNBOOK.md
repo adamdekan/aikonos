@@ -462,6 +462,39 @@ Runs in progress are held in the gateway's memory. A gateway restart ends them,
 files what they had so far, and the page says so; a crash loses them. The Windows app and the external API are unchanged: their runs end when
 their connection closes.
 
+### More chats at once
+
+Every chat that is being answered needs its own agent process. The gateway works
+out how many fit from the limits of its container and logs the number at start
+(`agent process limit`, with what set it). With the defaults that is 18 at the
+same moment; people who are signed in and reading do not count. When all are
+busy a new chat waits up to 10 s for a free one, then gets a 503.
+
+To allow more, give the container more. Per chat: 180 MB memory and 14 pids, and
+one CPU per 16 chats.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AIKONOS_GATEWAY_MEM_LIMIT` | `4g` | memory of the gateway container |
+| `AIKONOS_GATEWAY_PIDS_LIMIT` | `512` | processes and threads |
+| `AIKONOS_GATEWAY_CPUS` | `2` | CPUs |
+| `AIKONOS_GATEWAY_MAX_CHILDREN` | `auto` | a number overrides the calculation |
+| `AIKONOS_GATEWAY_QUEUE_MS` | `10000` | how long a chat waits for a free process, `0` = not at all |
+
+Example for about 60 chats at once: `12g`, `1024`, `4`. An environment file that
+still sets `AIKONOS_GATEWAY_MAX_CHILDREN` to a number (it used to be 8) keeps that
+number: remove the line or set `auto`. One member can hold at most half of the
+processes.
+
+### Prompt cache
+
+Claude models keep the start of a chat cached at the provider, so later messages
+cost a tenth for that part. Aikonos asks for one hour instead of the default five
+minutes, because people often pause longer than that. Writing to the one-hour
+cache costs 2× the input price instead of 1.25×, and spend caps count it that way
+(from the model's input price). Set `AIKONOS_LLM_PROMPT_CACHE_TTL=5m` for the old
+behaviour, or when an LLM gateway in front of the model refuses one-hour entries.
+
 ### Recreate the whole core stack
 ```bash
 task compose:down

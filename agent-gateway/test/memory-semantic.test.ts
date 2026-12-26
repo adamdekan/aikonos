@@ -230,6 +230,7 @@ test("semanticRecall: emits usage with source:embedding and the response's token
     tokensOut: 0,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     runId: "run-42",
     sessionId: "",
