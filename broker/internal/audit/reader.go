@@ -201,7 +201,9 @@ func (r *Reader) Query(ctx context.Context, tenant string, f QueryFilter) ([]*au
 	if day, id, ok := strings.Cut(f.Cursor, "|"); ok {
 		if d, err := time.Parse(dayLayout, day); err == nil {
 			f.Cursor, listF.Cursor = id, id
-			if listF.EndTime.IsZero() || d.Before(listF.EndTime) {
+			// One day more: an event filed just after midnight can have an older id
+			// than the cursor's event, which occurred just before it.
+			if d = d.AddDate(0, 0, 1); listF.EndTime.IsZero() || d.Before(listF.EndTime) {
 				listF.EndTime = d
 			}
 		}
