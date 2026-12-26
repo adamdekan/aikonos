@@ -6,6 +6,7 @@ package llmseed
 
 import (
 	"context"
+	"math"
 	"os"
 
 	"go.uber.org/zap"
@@ -32,6 +33,30 @@ type seedModel struct {
 	PriceCacheWrite float64 `yaml:"priceCacheWrite"`
 	ContextWindow   int     `yaml:"contextWindow"`
 	MaxTokens       int     `yaml:"maxTokens"`
+}
+
+// microUSDPerMTok converts a USD-per-token price to the micro-USD per 1M tokens
+// the spend meter uses.
+const microUSDPerMTok = 1e12
+
+// pricing converts the seed's USD-per-token prices into the per-model record
+// spend is metered from. The float fields on db.Model are not read by costing,
+// so without this a seeded provider books every call at $0 and no spend cap can
+// trigger. nil (unpriced) when the seed names no price.
+func (m seedModel) pricing() *db.ModelPricing {
+	if m.PriceIn <= 0 && m.PriceOut <= 0 && m.PriceCacheRead <= 0 && m.PriceCacheWrite <= 0 {
+		return nil
+	}
+	micros := func(usdPerToken float64) int64 {
+		return int64(math.Round(max(usdPerToken, 0) * microUSDPerMTok))
+	}
+	return &db.ModelPricing{
+		Unit:             db.PricingUnitPerMTok,
+		InMicros:         micros(m.PriceIn),
+		OutMicros:        micros(m.PriceOut),
+		CacheReadMicros:  micros(m.PriceCacheRead),
+		CacheWriteMicros: micros(m.PriceCacheWrite),
+	}
 }
 
 // seedProvider mirrors the YAML provider entry shape.
@@ -112,6 +137,7 @@ func Seed(ctx context.Context, repo LlmProviderStore, sec secrets.Provider, tena
 				PriceCacheWrite: m.PriceCacheWrite,
 				ContextWindow:   m.ContextWindow,
 				MaxTokens:       m.MaxTokens,
+				Pricing:         m.pricing(),
 			})
 		}
 

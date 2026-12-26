@@ -178,6 +178,7 @@ func (s *SandboxService) EmitLlmUsage(ctx context.Context, req *brokerv1.EmitLlm
 	if err := validateLlmUsage(req); err != nil {
 		return nil, err
 	}
+	req.AgentId = bareAgentID(req.AgentId)
 	s.deps.recordLlmUsage(ctx, req)
 	return &brokerv1.EmitLlmUsageResponse{}, nil
 }

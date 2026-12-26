@@ -384,7 +384,7 @@ async function preGateFanOut(deps: SubagentRunDeps): Promise<void> {
   await deps.rateLimitChecker(
     deps.identity.tenantId,
     deps.identity.agentId,
-    new URL(head.provider.endpoint).hostname,
+    head.provider.id,
     deps.identity.userId,
   );
 }

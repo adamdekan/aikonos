@@ -265,3 +265,62 @@ func TestTenantIsolation(t *testing.T) {
 		t.Fatalf("different tenant should not be limited: %v", err)
 	}
 }
+
+// TestTPMAgentProviderLimit: a policy naming both an agent and a provider meters
+// only that pair.
+func TestTPMAgentProviderLimit(t *testing.T) {
+	l := ratelimit.New(nil)
+	l.SetPolicies([]ratelimit.Policy{{TenantID: tenant, AgentID: agent1, Provider: "openrouter", RPM: -1, TPM: 100}})
+	ctx := context.Background()
+
+	l.RecordLlmTokens(ctx, tenant, agent1, "ollama", 500)
+	l.RecordLlmTokens(ctx, tenant, "other-agent", "openrouter", 500)
+	if ok, lt := l.CheckLlmRequest(ctx, tenant, agent1, "openrouter"); !ok {
+		t.Fatalf("usage of another agent or provider must not count, got %q", lt)
+	}
+	l.RecordLlmTokens(ctx, tenant, agent1, "openrouter", 100)
+	if ok, lt := l.CheckLlmRequest(ctx, tenant, agent1, "openrouter"); ok || lt != "tpm_agent_provider" {
+		t.Fatalf("want denial tpm_agent_provider, got ok=%v type=%q", ok, lt)
+	}
+	if ok, lt := l.CheckLlmRequest(ctx, tenant, agent1, "ollama"); !ok {
+		t.Fatalf("other provider must stay open, got %q", lt)
+	}
+}
+
+// TestRPMProviderLimit: a policy naming a provider limits LLM requests to it and
+// leaves tool calls alone; one without a provider limits tool calls only.
+func TestRPMProviderLimit(t *testing.T) {
+	l := ratelimit.New(nil)
+	l.SetPolicies([]ratelimit.Policy{
+		{TenantID: tenant, Provider: "openrouter", RPM: 2, TPM: -1},
+		{TenantID: tenant, AgentID: agent1, RPM: 1, TPM: -1},
+	})
+	ctx := context.Background()
+
+	for i := range 2 {
+		if ok, lt := l.CheckLlmRequest(ctx, tenant, agent1, "openrouter"); !ok {
+			t.Fatalf("request %d: unexpected denial %q", i, lt)
+		}
+	}
+	if ok, lt := l.CheckLlmRequest(ctx, tenant, agent1, "openrouter"); ok || lt != "rpm_provider" {
+		t.Fatalf("want denial rpm_provider, got ok=%v type=%q", ok, lt)
+	}
+	if ok, lt := l.CheckLlmRequest(ctx, tenant, agent1, "ollama"); !ok {
+		t.Fatalf("other provider must stay open, got %q", lt)
+	}
+	if err := l.CheckToolInvocation(ctx, tenant, agent1); err != nil {
+		t.Fatalf("LLM requests must not use up the tool-call quota: %v", err)
+	}
+}
+
+// TestUsageWithoutAgentCountsOnce: with no agent id two scopes share a window;
+// the call must be counted in it once.
+func TestUsageWithoutAgentCountsOnce(t *testing.T) {
+	l := ratelimit.New(nil)
+	l.SetPolicies([]ratelimit.Policy{{TenantID: tenant, Provider: "openrouter", RPM: -1, TPM: 100}})
+	ctx := context.Background()
+	l.RecordLlmTokens(ctx, tenant, "", "openrouter", 60)
+	if ok, lt := l.CheckLlmRequest(ctx, tenant, "", "openrouter"); !ok {
+		t.Fatalf("60 of 100 tokens used, got denial %q", lt)
+	}
+}

@@ -140,6 +140,33 @@ func TestSeed_InsertsNewProvider(t *testing.T) {
 	}
 }
 
+// Costing reads Model.Pricing only, so a seeded price must land there or the
+// provider's spend is booked at $0 and no spend cap can trigger.
+func TestSeed_PricesReachCosting(t *testing.T) {
+	repo := newFakeRepo()
+	path := writeSeedFile(t, minimalSeedYAML+`      priceCacheRead: 0.0000003
+      priceCacheWrite: 0.00000375
+    - id: unpriced
+`)
+	Seed(context.Background(), repo, newFakeSec(), testTenant, path, zap.NewNop())
+
+	p, err := repo.Get(context.Background(), testTenant, "openrouter")
+	if err != nil {
+		t.Fatalf("provider not stored: %v", err)
+	}
+	got := p.Models[0].Pricing
+	if got == nil {
+		t.Fatal("priced model has no Pricing record")
+	}
+	if got.Unit != db.PricingUnitPerMTok || got.InMicros != 3_000_000 || got.OutMicros != 15_000_000 ||
+		got.CacheReadMicros != 300_000 || got.CacheWriteMicros != 3_750_000 {
+		t.Errorf("Pricing = %+v", *got)
+	}
+	if p.Models[1].Pricing != nil {
+		t.Errorf("unpriced model got Pricing %+v", *p.Models[1].Pricing)
+	}
+}
+
 func TestSeed_Idempotent(t *testing.T) {
 	repo := newFakeRepo()
 	sec := newFakeSec()

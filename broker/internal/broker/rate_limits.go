@@ -2,6 +2,8 @@ package broker
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -16,6 +18,14 @@ import (
 	auditv1 "github.com/adamdekan/aikonos/gen/go/audit/v1"
 	brokerv1 "github.com/adamdekan/aikonos/gen/go/broker/v1"
 )
+
+// bareAgentID strips the "agent:" prefix the gateway puts on a chat session's
+// agent id. Rate-limit policies, spend caps and the agents table all key on the
+// bare UUID, so budget checks and usage must use that form as well: a prefixed
+// id matches no policy and no cap, and the call goes through unlimited.
+func bareAgentID(id string) string {
+	return strings.TrimPrefix(id, "agent:")
+}
 
 // North admin RPCs ─────────────────────────────────────────────────────────────
 
@@ -63,6 +73,14 @@ func (s *BrokerService) SetRateLimitPolicy(ctx context.Context, req *brokerv1.Se
 			return nil, status.Errorf(codes.InvalidArgument, "invalid agent_id: %v", perr)
 		}
 		p.AgentID = &id
+	}
+	// A policy for an unknown provider would be stored and never match anything.
+	if req.Provider != "" && s.deps.Providers != nil {
+		if _, perr := s.deps.Providers.Get(ctx, tenant, req.Provider); errors.Is(perr, db.ErrProviderNotFound) {
+			return nil, status.Errorf(codes.InvalidArgument, "unknown provider %q: use the provider's ID from Admin → LLM Providers", req.Provider)
+		} else if perr != nil {
+			return nil, status.Errorf(codes.Internal, "look up provider: %v", perr)
+		}
 	}
 	// 0 = deny-all, negative = unconstrained (stored as NULL)
 	if req.RpmLimit >= 0 {
@@ -169,8 +187,9 @@ func (s *SandboxService) CheckRateLimit(ctx context.Context, req *brokerv1.Check
 	if req.TenantId == "" {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
 	}
-	if allowed, limitType := s.deps.checkLlmBudget(ctx, req.TenantId, req.UserId, req.AgentId, req.Provider); !allowed {
-		go s.deps.emitCheckRateLimitAudit(context.Background(), req.TenantId, req.AgentId, req.Provider, limitType)
+	agentID := bareAgentID(req.AgentId)
+	if allowed, limitType := s.deps.checkLlmBudget(ctx, req.TenantId, req.UserId, agentID, req.Provider); !allowed {
+		go s.deps.emitCheckRateLimitAudit(context.Background(), req.TenantId, req.UserId, agentID, req.Provider, limitType)
 		return &brokerv1.CheckRateLimitResponse{Allowed: false, LimitType: limitType}, nil
 	}
 
@@ -179,7 +198,7 @@ func (s *SandboxService) CheckRateLimit(ctx context.Context, req *brokerv1.Check
 
 // emitCheckRateLimitAudit fires a rate-limit enforcement audit event for a
 // denied billable call. Fire-and-forget; failures are logged, never surfaced.
-func (d Deps) emitCheckRateLimitAudit(ctx context.Context, tenantID, agentID, provider, limitType string) {
+func (d Deps) emitCheckRateLimitAudit(ctx context.Context, tenantID, userID, agentID, provider, limitType string) {
 	if d.Audit == nil {
 		return
 	}
@@ -192,9 +211,11 @@ func (d Deps) emitCheckRateLimitAudit(ctx context.Context, tenantID, agentID, pr
 		EventId:    ids.EventID(),
 		TenantId:   tenantID,
 		OccurredAt: timestampNow(),
-		EventType:  "aikonos.broker.rate_limit.enforced",
-		Decision:   auditv1.PolicyDecision_DENY,
-		Context:    ctxStruct,
+		// Empty for a call made on nobody's behalf.
+		ActorUserId: userID,
+		EventType:   "aikonos.broker.rate_limit.enforced",
+		Decision:    auditv1.PolicyDecision_DENY,
+		Context:     ctxStruct,
 	}); err != nil {
 		audit.RecordEmitFailure(ctx, d.Logger, err, "aikonos.broker.rate_limit.enforced")
 	}

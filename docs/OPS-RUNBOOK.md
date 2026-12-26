@@ -42,6 +42,26 @@ An `.env` from before 0.7.5 needs the changes in "Upgrading to 0.7.5" below.
 
 ---
 
+## Upgrading past 0.7.5: spend and rate limits start to apply
+
+Until now several limits were stored but never enforced. After this upgrade they
+are, so review **Admin → Spend caps** and **Admin → Rate limits** first:
+
+- Per-agent spend caps and per-agent TPM limits apply to chat.
+- Providers created from the seed file record their real cost, so org, user and
+  agent caps on them can be reached. Past usage stays booked at $0.
+- Per-provider limits match the provider ID. Migration
+  `066_spend_rate_limit_keys` converts policies written with a hostname.
+- A policy naming a provider also enforces its RPM, counted in model requests.
+  One naming both an agent and a provider is enforced for that pair.
+
+Also check for policies showing `deny-all` that nobody meant to set: leaving RPM
+or TPM blank in the form used to store 0 (deny-all) instead of unlimited. Delete
+and re-create those; the migration cannot tell them from intended ones.
+
+Deploy the broker and the gateway together: a gateway from before this change
+still checks provider limits by hostname, so converted policies do not match it.
+
 ## Upgrading to 0.7.5
 
 0.7.5 carries the fixes for [17-security-findings.md](17-security-findings.md),
