@@ -3,11 +3,13 @@
 // fetch is stubbed globally per-test — no outbound network calls.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, request } from "node:http";
+import { brotliDecompressSync } from "node:zlib";
 import { buildApp, missingOidcRuntime } from "../server.mjs";
+import { compressDir } from "../web/scripts/compress.mjs";
 
 // The real fetch, for the one test that talks to a live upstream.
 const realFetch = globalThis.fetch;
@@ -430,6 +432,41 @@ test("GET /desktop.json answers JSON even where the SPA fallback answers unknown
   const res = await app.inject({ method: "GET", url: "/desktop.json" });
   assert.ok(res.headers["content-type"].startsWith("application/json"), res.headers["content-type"]);
   assert.equal(JSON.parse(res.payload).oidc.clientId, "aikonos-desktop");
+});
+
+test("console files are sent compressed; only hashed ones may be kept by the browser", async (t) => {
+  const dist = mkdtempSync(join(tmpdir(), "aikonos-dist-"));
+  t.after(() => rmSync(dist, { recursive: true, force: true }));
+  mkdirSync(join(dist, "assets"));
+  const js = "export const a = 1;\n".repeat(200);
+  writeFileSync(join(dist, "index.html"), "<!doctype html><title>Aikonos</title>");
+  writeFileSync(join(dist, "theme-init.js"), js);
+  writeFileSync(join(dist, "assets", "index-abc123.js"), js);
+  compressDir(dist);
+  const app = await buildApp({ gatewayUrl: "http://mock-gateway", distDir: dist, env: {} });
+  await app.ready();
+  t.after(() => app.close());
+  const get = (url, encoding) => app.inject({ method: "GET", url, headers: encoding ? { "accept-encoding": encoding } : {} });
+
+  const asset = await get("/assets/index-abc123.js", "gzip, deflate, br");
+  assert.equal(asset.headers["content-encoding"], "br");
+  assert.match(asset.headers["content-type"], /javascript/);
+  assert.match(asset.headers["vary"], /accept-encoding/i);
+  assert.equal(asset.headers["cache-control"], "public, max-age=31536000, immutable");
+  assert.equal(brotliDecompressSync(asset.rawPayload).toString(), js);
+  assert.ok(asset.headers["content-security-policy"], "the security headers stay");
+
+  assert.equal((await get("/assets/index-abc123.js", "gzip")).headers["content-encoding"], "gzip");
+  const plain = await get("/assets/index-abc123.js");
+  assert.equal(plain.headers["content-encoding"], undefined);
+  assert.equal(plain.payload, js);
+
+  assert.equal((await get("/theme-init.js", "br")).headers["cache-control"], "no-cache");
+  for (const url of ["/", "/chat", "/assets/gone-000000.js"]) {
+    const page = await get(url, "br");
+    assert.match(page.headers["content-type"], /text\/html/);
+    assert.equal(page.headers["cache-control"], "no-cache", `${url} must not outlive a release`);
+  }
 });
 
 test("POST /agui passes a gateway refusal through with its status and body, not as a 200 stream", async (t) => {

@@ -12,7 +12,7 @@
 //   GET  /audit/stream      → observability /api/audit/stream — SSE, must NOT buffer
 //   GET  /*                 → web/dist SPA (index.html fallback)
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 
@@ -150,6 +150,13 @@ export function desktopConfig(env = process.env) {
   return { oidc, release };
 }
 
+// Files under assets/ carry a hash of their content in their name, so a browser
+// may keep them for good. Everything else is checked again on each load, or a
+// new release would not be picked up.
+function cacheControlFor(file) {
+  return file.split(sep)[0] === "assets" ? "public, max-age=31536000, immutable" : "no-cache";
+}
+
 // buildApp creates and configures the Fastify instance without starting it.
 // opts.distDir defaults to the real web/dist; pass a non-existent path in tests
 // to skip static serving. opts.env defaults to process.env (runtime config).
@@ -178,7 +185,15 @@ export async function buildApp({
     const fstatic = await import("@fastify/static");
     // No wildcard:false — let @fastify/static serve real files; unknown paths
     // fall through to the SPA catch-all registered after the API routes.
-    app.register(fstatic.default, { root: distDir });
+    app.register(fstatic.default, {
+      root: distDir,
+      // Sends the .br/.gz copies web/scripts/compress.mjs made at build time.
+      preCompressed: true,
+      cacheControl: false,
+      setHeaders(reply, path) {
+        reply.header("cache-control", cacheControlFor(relative(distDir, path)));
+      },
+    });
   }
 
   const headers = securityHeaders(env);
@@ -424,7 +439,7 @@ export async function buildApp({
   if (hasDist) {
     const indexHtml = readFileSync(join(distDir, "index.html"), "utf8");
     app.setNotFoundHandler((_req, reply) => {
-      reply.code(200).header("content-type", "text/html; charset=utf-8").send(indexHtml);
+      reply.code(200).header("content-type", "text/html; charset=utf-8").header("cache-control", "no-cache").send(indexHtml);
     });
   }
 
