@@ -76,6 +76,9 @@ import type { JwksResolver } from "../src/auth/verify.js";
 // AG-16 authorized addition: GET /admin/scim + POST /admin/scim/tokens +
 // POST /admin/scim/tokens/revoke — SCIM provisioning tokens (show once).
 // F65 authorized removal: GET / — the unauthenticated legacy demo UI.
+// Resumable chat runs authorized addition: GET /chat-runs +
+// GET /chat-runs/:runId/stream + POST /chat-runs/stop — a page picks its own
+// run up again after a reload or a dropped connection.
 const EXPECTED_ROUTES = [
   "DELETE /admin/agents/:id",
   "DELETE /admin/agents/:id/keys/:keyId",
@@ -128,6 +131,8 @@ const EXPECTED_ROUTES = [
   "GET /api/audit",
   "GET /api/audit/stream",
   "GET /approvals",
+  "GET /chat-runs",
+  "GET /chat-runs/:runId/stream",
   "GET /connectors",
   "GET /connectors/providers",
   "GET /delegatable-users",
@@ -185,6 +190,7 @@ const EXPECTED_ROUTES = [
   "POST /admin/websearch/test",
   "POST /agui",
   "POST /approve/:id",
+  "POST /chat-runs/stop",
   "POST /connectors/:id/revoke",
   "POST /connectors/begin",
   "POST /connectors/complete",

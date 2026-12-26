@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AGUIStream } from "../agui/stream.js";
+import { LiveRunRegistry, type LiveRun, type RunOwner } from "../agui/live-runs.js";
 import {
   AIKONOS_APPROVAL_REQUEST,
   AIKONOS_APPROVAL_RESOLVED,
@@ -378,6 +379,10 @@ interface RunBody {
   // "New session"). Forwarded on the run's north CreateTask calls; the broker
   // decides whether the caller is its recipient. Malformed values are a 400.
   envelopeId?: unknown;
+  // Keep the run when this connection goes away, so its owner can pick it up
+  // again at /chat-runs. Only a client that stops runs through
+  // POST /chat-runs/stop may ask for it. Anything but true is no.
+  resumable?: unknown;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -427,6 +432,9 @@ interface ChatTurnPlan {
 export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
   const { clients, jwksResolver, verifyOpts, approvals, supervisor, cfg, log } = ctx;
   const rateLimitChecker = ctx.rateLimitChecker ?? noopRateLimitChecker;
+  const liveRuns = new LiveRunRegistry({ detachedTtlMs: cfg.detachedRunTtlMs, keepFinishedMs: cfg.threadTtlMs });
+  // Before the server waits for open connections: ending the runs closes theirs.
+  app.addHook("preClose", async () => liveRuns.failAll("The server restarted before this answer was finished."));
 
   // User-facing: list the calling user's FGA-granted skill bundles for palette discovery.
   // No admin gate — any authenticated user may fetch their own granted bundles.
@@ -483,6 +491,7 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
   async function startChatTurn(
     req: FastifyRequest<{ Body: RunBody }>,
     reply: FastifyReply,
+    onOpen: (run: LiveRun) => void,
   ): Promise<ChatTurnPlan | null> {
     // Resolve and verify the acting user BEFORE hijacking the socket for SSE —
     // once writeHead/hijack run, a 401 can't be sent. The acting user is the
@@ -536,6 +545,10 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
       return null;
     }
     const history = body.history === undefined ? undefined : historyValidation.history;
+
+    // Listed from here on, before the slow steps below (broker reads, forking
+    // the child), so a reload during the start finds the run too.
+    onOpen(liveRuns.open(runId, threadId, { tenantId, userId: user }, prompt, body.resumable === true));
 
     // F171: every south read below, and the run's own, presents this session's
     // owner grant; the broker takes the user from it and refuses a blocked one.
@@ -764,7 +777,7 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
   // streamTurn owns the SSE socket from the hijack onward. Its error handling
   // is post-hijack SSE frames only (finish(err)) — it never sends a 4xx/5xx
   // status code.
-  async function streamTurn(reply: FastifyReply, plan: ChatTurnPlan): Promise<void> {
+  async function streamTurn(reply: FastifyReply, plan: ChatTurnPlan, run: LiveRun): Promise<void> {
     const {
       tenantId, threadId, runId, sessionId, user, displayName, token, ownerGrant, prompt, history,
       userInstructions, envelopeId, sessionAgentId, spec, handle, commandSkillResult, skillMatch,
@@ -779,36 +792,20 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
       "access-control-allow-origin": "*",
     });
     reply.hijack();
-    // onOverflow destroys the connection, which triggers the close handler
-    // below (drainForRun → abort → clear) — same teardown as any other
-    // disconnect, just client-initiated by a stalled write instead.
-    const stream = new AGUIStream(reply.raw, threadId, runId, {
-      onOverflow: () => reply.raw.destroy(),
+    // The run, not this response, is what the events go to: `run` passes them
+    // to every connected viewer and keeps the log a later viewer replays.
+    const stream = new AGUIStream({ write: (chunk) => { run.broadcast(chunk); return true; } }, threadId, runId, {
+      record: (event) => run.record(event),
     });
-    // Scoped to this request's ServerResponse — needs no explicit removal on
-    // close since `reply.raw` (and this listener with it) is garbage
-    // collected once the response ends; would need cleanup only if `stream`
-    // or `out` ever outlived this response object.
-    reply.raw.on("drain", () => stream.notifyDrain());
 
-    // Teardown on client disconnect. Listen on reply.raw (the response socket),
-    // NOT req.raw: Fastify's body parser resumes req.raw and Node's Readable
-    // autoDestroy emits its one-shot 'close' ~1-2ms after the body is read —
-    // before this line runs — so a req.raw listener misses that spurious close
-    // AND never sees a genuine later disconnect (the event already fired). The
-    // response socket closes only on real termination (client disconnect, or
-    // finish()'s end() on the normal path). The once-guard makes the
-    // normal-path close a no-op: on a settled run stopHeartbeat/drainForRun/
-    // clearRunContext are no-ops and abortRun sends a stale runId the child
-    // ignores.
+    // Teardown when the run ends: finished, failed, stopped, or left by its last
+    // viewer (at once for a client that did not ask for a resumable run, after
+    // the detached limit otherwise). On a settled run drainForRun/clearRunContext
+    // are no-ops and abortRun sends a stale runId the child ignores.
     //
-    // Registered right after hijack: a disconnect during the south awaits below
-    // would otherwise fire 'close' before any listener exists. Every action is
-    // safe before the run context is bound.
-    let torndown = false;
-    reply.raw.on("close", () => {
-      if (torndown) return;
-      torndown = true;
+    // Registered before the south awaits below: the run can end during them.
+    // Every action is safe before the run context is bound.
+    run.onTeardown(() => {
       stream.stopHeartbeat();
       approvals.drainForRun(runId, user, false);
       handle.abortRun(runId);
@@ -822,11 +819,22 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
       // this client-chosen runId is untouched by the owner match (F62).
       supervisor.evictBranchesForRun(runId, "run teardown", { tenantId, userId: user });
     });
+    // Viewers are tracked on the response socket, NOT req.raw: Fastify's body
+    // parser resumes req.raw and Node's Readable autoDestroy emits its one-shot
+    // 'close' ~1-2ms after the body is read, long before a real disconnect.
+    if (!run.ended) run.status = "running";
+    run.watch(reply.raw, run.ended);
+    if (run.ended) {
+      // Stopped while it was starting, or its client already left.
+      stream.stopHeartbeat();
+      return;
+    }
 
     const finish = (err?: string) => {
+      if (run.ended) return;
       if (err) stream.runError(err);
       else stream.runFinished();
-      reply.raw.end();
+      run.end();
     };
 
     // Build the HITL approver closure now that the SSE stream exists — approval
@@ -839,7 +847,9 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
       const info = Object.assign(gated, { threadId });
       stream.custom(AIKONOS_APPROVAL_REQUEST, info);
       const ok = await approvals.await_(info, user, runId, decided);
-      if (decided?.aborted) stream.custom(AIKONOS_APPROVAL_RESOLVED, { toolCallId: info.toolCallId });
+      // A replay must not ask again, and every page showing the card drops it.
+      run.forgetApproval(info.toolCallId);
+      if (!run.ended) stream.custom(AIKONOS_APPROVAL_RESOLVED, { toolCallId: info.toolCallId });
       return ok;
     };
 
@@ -860,12 +870,11 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
       );
     } catch (err) {
       log.error({ err }, "/agui approver selection failed");
-      stream.stopHeartbeat();
       finish(trimmedErrorMessage(err));
       return;
     }
-    // Client left during the awaits: teardown already ran, so start no run.
-    if (torndown) return;
+    // Ended during the awaits: teardown already ran, so start no run.
+    if (run.ended) return;
     const { approver, preApproved } = selected;
 
     // F129: the broker refused this run's user as blocked or revoked mid-run.
@@ -1000,8 +1009,88 @@ export function registerAgUiRoutes(app: FastifyInstance, ctx: AgUiCtx): void {
   }
 
   app.post<{ Body: RunBody }>("/agui", async (req, reply) => {
-    const plan = await startChatTurn(req, reply);
-    if (!plan) return;
-    await streamTurn(reply, plan);
+    let run: LiveRun | undefined;
+    try {
+      const plan = await startChatTurn(req, reply, (r) => { run = r; });
+      if (!run) return;
+      if (plan) {
+        await streamTurn(reply, plan, run);
+      } else if (reply.raw.destroyed || run.watched) {
+        // The refusal went out as a status code nobody read; whoever picks the
+        // run up learns of it from the run.
+        run.fail("The run could not be started. Please try again.");
+      } else {
+        run.end();
+        liveRuns.discard(run);
+      }
+    } catch (err) {
+      // Never leave a run listed as live after an unexpected failure.
+      run?.fail(trimmedErrorMessage(err));
+      throw err;
+    }
+  });
+
+  // requireOwner resolves the caller, and has the broker confirm the user is
+  // not blocked (F129) before a run's content is shown.
+  async function requireOwner(req: FastifyRequest, reply: FastifyReply): Promise<RunOwner | null> {
+    const principal = await requireUser(req, reply, jwksResolver, verifyOpts);
+    if (!principal) return null;
+    try {
+      await clients.north.mintSessionGrant({ tenantId: principal.tenant, userId: principal.sub }, principal.token);
+    } catch (err) {
+      sendError(reply, log, err, { route: `${req.method} ${req.url}` });
+      return null;
+    }
+    return { tenantId: principal.tenant, userId: principal.sub };
+  }
+
+  // The caller's most recent run in one chat, or null.
+  app.get<{ Querystring: { threadId?: string } }>("/chat-runs", async (req, reply) => {
+    const owner = await requireOwner(req, reply);
+    if (!owner) return;
+    const threadId = typeof req.query?.threadId === "string" ? req.query.threadId : "";
+    const run = threadId ? liveRuns.latest(owner, threadId) : undefined;
+    reply.send({ run: run ? { runId: run.runId, status: run.status, prompt: run.prompt } : null });
+  });
+
+  // Picks a run up again: everything it sent so far, then the live events.
+  app.get<{ Params: { runId: string } }>("/chat-runs/:runId/stream", async (req, reply) => {
+    const owner = await requireOwner(req, reply);
+    if (!owner) return;
+    const run = liveRuns.get(owner, req.params.runId);
+    if (!run) {
+      reply.code(404).send({ error: "run not found" });
+      return;
+    }
+    if (!run.canWatch()) {
+      reply.code(409).send({ error: "this run cannot be opened again" });
+      return;
+    }
+    reply.raw.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+      connection: "keep-alive",
+    });
+    reply.hijack();
+    liveRuns.watched(run);
+    run.watch(reply.raw, true);
+  });
+
+  // Stop. Without a threadId: every live run of the caller (sign-out). Does not
+  // ask the broker first: ending your own run must work even when it is down.
+  app.post<{ Body: { threadId?: unknown; runId?: unknown } }>("/chat-runs/stop", async (req, reply) => {
+    const principal = await requireUser(req, reply, jwksResolver, verifyOpts);
+    if (!principal) return;
+    const { threadId, runId } = req.body ?? {};
+    // A malformed filter must not widen the stop to every run.
+    if ([threadId, runId].some((v) => v !== undefined && (typeof v !== "string" || !v))) {
+      reply.code(400).send({ error: "threadId and runId must be non-empty strings" });
+      return;
+    }
+    const stopped = liveRuns.stop(
+      { tenantId: principal.tenant, userId: principal.sub },
+      { threadId: threadId as string | undefined, runId: runId as string | undefined },
+    );
+    reply.send({ stopped });
   });
 }

@@ -21,6 +21,9 @@ vi.mock("../auth/oidc.js", () => ({
 }));
 
 // AG-01: the Chat pane's default-agent picker talks to the broker via these.
+const stopRuns = vi.hoisted(() => vi.fn());
+vi.mock("../api/chatRuns.js", () => ({ stopRuns }));
+
 vi.mock("../api/agents.js", () => ({
   listMyAgents:    vi.fn().mockResolvedValue({ agents: [{ id: "a1", name: "Research" }] }),
   getDefaultAgent: vi.fn().mockResolvedValue({ agentId: "" }),
@@ -127,7 +130,7 @@ describe("UserSettingsModal.vue", () => {
       .toContain("16 / 2000");
   });
 
-  it("Sign out calls store.clear() then logout()", async () => {
+  it("Sign out calls store.clear(), stops the user's runs, then logout()", async () => {
     const { logout } = await import("../auth/oidc.js");
     const store = useUserStore();
     store.setFromProfile({ email: "alice@example.com", sub: "sub-alice" });
@@ -135,14 +138,18 @@ describe("UserSettingsModal.vue", () => {
     await nextTick();
     const callOrder = [];
     const clearSpy = vi.spyOn(store, "clear").mockImplementation(() => callOrder.push("clear"));
+    // A failed stop must not hold up the sign-out.
+    stopRuns.mockImplementation(() => {
+      callOrder.push("stop runs");
+      return Promise.reject(new Error("gateway unreachable"));
+    });
     logout.mockImplementation(() => {
       callOrder.push("logout");
       return Promise.resolve();
     });
     click(document.querySelector("[data-testid='settings-signout-btn']"));
-    await wrapper.vm.$nextTick();
-    await Promise.resolve();
-    expect(callOrder).toEqual(["clear", "logout"]);
+    await vi.waitFor(() => expect(callOrder).toContain("logout"));
+    expect(callOrder).toEqual(["clear", "stop runs", "logout"]);
     clearSpy.mockRestore();
   });
 
