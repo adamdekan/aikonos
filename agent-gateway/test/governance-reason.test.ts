@@ -292,6 +292,7 @@ test("reason: a successful call emits EmitLlmUsage with identity, provider/model
     tokensOut: 4,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     runId: "run-r1",
     // A parent-side call has no webui chat session of its own.

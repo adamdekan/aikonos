@@ -89,12 +89,19 @@ func modelCostMicros(pr *db.ModelPricing, req *brokerv1.EmitLlmUsageRequest) int
 				inRate, outRate = t.InMicros, t.OutMicros
 			}
 		}
+		// A write kept for one hour costs twice the base input price, on every
+		// provider that offers it; the configured write price is the five-minute one.
+		longWrite := req.CacheWrite_1H
+		if longWrite > req.CacheWrite {
+			longWrite = req.CacheWrite
+		}
 		// Divide once at the end rather than per term: four separate integer
 		// divisions each truncate, and this is the durable spend meter.
 		return (req.TokensIn*inRate +
 			req.TokensOut*outRate +
 			req.CacheRead*pr.CacheReadMicros +
-			req.CacheWrite*pr.CacheWriteMicros) / 1_000_000
+			(req.CacheWrite-longWrite)*pr.CacheWriteMicros +
+			longWrite*2*pr.InMicros) / 1_000_000
 	case pricingUnitFree:
 		return 0
 	default:
@@ -195,7 +202,7 @@ const (
 // spend meter: a negative, non-finite or out-of-range token count, quantity
 // or cost.
 func validateLlmUsage(req *brokerv1.EmitLlmUsageRequest) error {
-	for _, n := range []int64{req.TokensIn, req.TokensOut, req.CacheRead, req.CacheWrite} {
+	for _, n := range []int64{req.TokensIn, req.TokensOut, req.CacheRead, req.CacheWrite, req.CacheWrite_1H} {
 		if n < 0 || n > maxUsageTokens {
 			return status.Errorf(codes.InvalidArgument, "token counts must be within 0..%d", maxUsageTokens)
 		}

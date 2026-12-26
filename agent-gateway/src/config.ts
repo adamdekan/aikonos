@@ -49,6 +49,12 @@ function parsePositiveInt(env: Record<string, string | undefined>, name: string,
   return n;
 }
 
+function parsePromptCacheTtl(env: Record<string, string | undefined>, name: string): "5m" | "1h" {
+  const raw = env[name] || "1h";
+  if (raw !== "5m" && raw !== "1h") throw new Error(`invalid ${name}="${raw}": expected 5m or 1h`);
+  return raw;
+}
+
 // Same as parsePositiveInt but admits 0, for vars where 0 means "disabled"
 // (maxLlmCallsPerRun, approvalTimeoutMs). Negatives and NaN are still rejected —
 // they have no meaning and would silently disable the guard.
@@ -130,6 +136,8 @@ export interface Config {
   // Idle TTL for persistent thread sessions (ms). A session not used for this
   // long is evicted so its OIDC bearer becomes GC-eligible. Default 30 minutes.
   threadTtlMs: number;
+  // How long the provider keeps the prompt cache of Claude models.
+  promptCacheTtl: "5m" | "1h";
   // ChildSupervisor pool cap and idle-eviction TTL (ms). Consumed by
   // src/ipc/supervisor.ts via the injected SupervisorConfig override — env is
   // no longer read directly at that layer (F26). maxChildren undefined = "auto":
@@ -232,6 +240,7 @@ export function buildConfig(env: Record<string, string | undefined>): Config {
     externalBaseUrl: get(env, "AIKONOS_EXTERNAL_BASE_URL", "").trim().replace(/\/+$/, ""),
     connectorsRedirectUri: get(env, "AIKONOS_CONNECTORS_REDIRECT_URI", "").trim(),
     threadTtlMs: parsePositiveInt(env, "AIKONOS_GATEWAY_THREAD_TTL_MS", "1800000"),
+    promptCacheTtl: parsePromptCacheTtl(env, "AIKONOS_LLM_PROMPT_CACHE_TTL"),
     maxChildren: ["", "auto"].includes(env["AIKONOS_GATEWAY_MAX_CHILDREN"] ?? "auto")
       ? undefined
       : parsePositiveInt(env, "AIKONOS_GATEWAY_MAX_CHILDREN", ""),

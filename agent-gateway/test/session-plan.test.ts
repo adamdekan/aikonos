@@ -589,6 +589,27 @@ test("createSessionFromPlan: registers the anthropic-messages dialect when plan.
   assert.deepEqual(apis, ["anthropic-messages", "openai-completions", "openai-completions"]);
 });
 
+test("prompt cache: Claude models get the one-hour cache when it is on, no other model does", async () => {
+  // WHY: another model given the long setting would send OpenAI's own cache
+  // fields to a provider that may refuse them.
+  const planFor = (llmModel: string, promptCacheTtl?: "5m" | "1h") =>
+    resolveSessionPlan(TEST_IDENTITY, { south: makeSouth({}), cfg: { ...BASE_CFG, llmModel, ...(promptCacheTtl ? { promptCacheTtl } : {}) } });
+  assert.equal((await planFor("anthropic/claude-sonnet-4.6", "1h")).longPromptCache, true);
+  assert.equal((await planFor("anthropic/claude-sonnet-4.6", "5m")).longPromptCache, undefined);
+  assert.equal((await planFor("anthropic/claude-sonnet-4.6")).longPromptCache, undefined);
+  assert.equal((await planFor("openai/gpt-4o", "1h")).longPromptCache, undefined);
+
+  const longCache: unknown[] = [];
+  const createAgentSession: CreateAgentSessionFn = async (opts?) => {
+    longCache.push((opts?.model as { compat?: { supportsLongCacheRetention?: boolean } }).compat?.supportsLongCacheRetention);
+    return { session: { prompt: async () => {}, subscribe: () => () => {}, dispose: () => {} } };
+  };
+  for (const llmModel of ["anthropic/claude-sonnet-4.6", "openai/gpt-4o"]) {
+    await createSessionFromPlan(await planFor(llmModel, "1h"), makeFakeBridge(), { createAgentSession }, { useProxy: true });
+  }
+  assert.deepEqual(longCache, [true, false]);
+});
+
 test("createSessionFromPlan: provider retries are enabled so a transient 5xx doesn't kill the run", async () => {
   // WHY: the Pi provider default is maxRetries:0 (retries off). A single
   // transient provider failure (5xx/429/connection) would otherwise abort the

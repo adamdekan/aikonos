@@ -972,6 +972,7 @@ export class GovernanceBridge {
         tokensOut,
         cacheRead: 0,
         cacheWrite: 0,
+        cacheWrite1h: 0,
         cost: 0,
         runId: this.usageRunId,
         sessionId: this.usageSessionId,

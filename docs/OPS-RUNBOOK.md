@@ -486,6 +486,15 @@ still sets `AIKONOS_GATEWAY_MAX_CHILDREN` to a number (it used to be 8) keeps th
 number: remove the line or set `auto`. One member can hold at most half of the
 processes.
 
+### Prompt cache
+
+Claude models keep the start of a chat cached at the provider, so later messages
+cost a tenth for that part. Aikonos asks for one hour instead of the default five
+minutes, because people often pause longer than that. Writing to the one-hour
+cache costs 2× the input price instead of 1.25×, and spend caps count it that way
+(from the model's input price). Set `AIKONOS_LLM_PROMPT_CACHE_TTL=5m` for the old
+behaviour, or when an LLM gateway in front of the model refuses one-hour entries.
+
 ### Recreate the whole core stack
 ```bash
 task compose:down

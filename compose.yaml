@@ -674,6 +674,9 @@ services:
     environment:
       OPENROUTER_API_KEY:        ${OPENROUTER_API_KEY}
       AIKONOS_LLM_MODEL:          ${AIKONOS_LLM_MODEL}
+      # Prompt cache lifetime for Claude models: 1h, or 5m for an LLM gateway
+      # that refuses one-hour cache entries.
+      AIKONOS_LLM_PROMPT_CACHE_TTL: ${AIKONOS_LLM_PROMPT_CACHE_TTL:-1h}
       AIKONOS_BROKER_NORTH_ADDR:  ${AIKONOS_BROKER_NORTH_ADDR}
       AIKONOS_BROKER_SOUTH_ADDR:  ${AIKONOS_BROKER_SOUTH_ADDR}
       AIKONOS_BROKER_SERVER_NAME: ${AIKONOS_BROKER_SERVER_NAME}

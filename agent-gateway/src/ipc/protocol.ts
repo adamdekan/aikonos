@@ -394,6 +394,9 @@ export interface InitMessage {
   // secret. The child speaks it natively and the egress proxy passes the body
   // through untranslated, so both must agree. Absent = openai-completions.
   api?: string;
+  // Ask the provider to keep the prompt cache for one hour instead of five
+  // minutes (resolveSessionPlan decides). Absent = five minutes.
+  longPromptCache?: boolean;
   systemPrompt: string;
   allowedToolNames: string[];
   mcpTools: McpTool[];

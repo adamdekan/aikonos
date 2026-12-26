@@ -285,6 +285,7 @@ test("config: minimal env (only OPENROUTER_API_KEY) uses correct numeric and boo
   assert.equal(cfg.threadTtlMs, 1800000);
   assert.equal(cfg.maxChildren, undefined);
   assert.equal(cfg.childQueueMs, 10000);
+  assert.equal(cfg.promptCacheTtl, "1h");
   assert.equal(cfg.childTtlMs, 1800000);
   assert.equal(cfg.natsUrl, "nats://nats:4222");
   assert.equal(cfg.auditSubject, "aikonos.audit.>");
@@ -308,6 +309,8 @@ test("config: AIKONOS_GATEWAY_MAX_CHILDREN unset, empty or auto leaves the limit
   for (const value of [undefined, "", "auto"]) {
     assert.equal(buildConfig({ ...validEnv(), AIKONOS_GATEWAY_MAX_CHILDREN: value }).maxChildren, undefined, `value ${value}`);
   }
+  assert.equal(buildConfig({ ...validEnv(), AIKONOS_LLM_PROMPT_CACHE_TTL: "5m" }).promptCacheTtl, "5m");
+  assert.throws(() => buildConfig({ ...validEnv(), AIKONOS_LLM_PROMPT_CACHE_TTL: "1d" }), /AIKONOS_LLM_PROMPT_CACHE_TTL/);
   assert.equal(buildConfig({ ...validEnv(), AIKONOS_GATEWAY_QUEUE_MS: "0" }).childQueueMs, 0);
   assert.throws(() => buildConfig({ ...validEnv(), AIKONOS_GATEWAY_QUEUE_MS: "-1" }), /AIKONOS_GATEWAY_QUEUE_MS/);
 });

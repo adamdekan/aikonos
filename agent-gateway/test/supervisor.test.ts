@@ -374,6 +374,7 @@ test("CP6 env-scrub: SECURITY — scrubbed env EQUALS the allowlist (fail-closed
     "AIKONOS_GATEWAY_THREAD_TTL_MS",
     "AIKONOS_CHILD_ENTRY",
     "TSX_DISABLE_CACHE",
+    "PI_CACHE_RETENTION",
   ]);
 
   const survivingKeys = new Set(Object.keys(scrubbed));
@@ -391,6 +392,10 @@ test("CP6 env-scrub: SECURITY — scrubbed env EQUALS the allowlist (fail-closed
   for (const k of expectedKeys) {
     if (k === "AIKONOS_CHILD_ENTRY") {
       assert.equal(scrubbed["AIKONOS_CHILD_ENTRY"], "1", "AIKONOS_CHILD_ENTRY must be injected");
+      continue;
+    }
+    if (k === "PI_CACHE_RETENTION") {
+      assert.equal(scrubbed["PI_CACHE_RETENTION"], "long");
       continue;
     }
     if (k === "TSX_DISABLE_CACHE") {
@@ -1367,6 +1372,7 @@ test("CP3 usage-forward: run() forwards a child usage event to south.emitLlmUsag
     tokensOut: 50,
     cacheRead: 5,
     cacheWrite: 2,
+    cacheWrite1h: 0,
     cost: 0.002,
     // Attribution: runId off the IPC
     // event, sessionId from the run() caller, source fixed for the child loop.
@@ -1418,6 +1424,7 @@ test("CP3 usage-forward: missing additive fields on the wire default to 0/\"\" i
     tokensOut: 5,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     // A caller with no session (scheduler/external) sends "" — the event still
     // records, attributed to the run alone.
@@ -2780,6 +2787,7 @@ test("CP8 source tagging: a subagent branch child's usage forwards with source \
     tokensOut: 3,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     runId,
     sessionId: "sess-cp8",
@@ -2903,4 +2911,25 @@ test("queue: one member cannot fill it, and dispose refuses whoever waits", asyn
   const refused = assert.rejects(waiting, GatewayOverloadError);
   rig.supervisor.dispose();
   await refused;
+});
+
+test("usage-forward: cache writes count as one-hour writes when the plan uses the long cache", async () => {
+  // WHY: the broker prices them at twice the input rate; reported as ordinary
+  // writes, spend caps would let through more than they allow.
+  const calls: Array<{ cacheWrite: number; cacheWrite1h: number }> = [];
+  const deps = makeFakeDeps({ emitLlmUsage: async (req) => { calls.push(req); } });
+  deps.cfg = { ...deps.cfg, llmModel: "anthropic/claude-sonnet-4.6", promptCacheTtl: "1h" };
+  const { spawnFn, records } = makeFakeSpawnFn();
+  const supervisor = new ChildSupervisor(makeFakeProxy().proxy, deps, makeBridgeFactory().factory, spawnFn, makeFakeCredentials());
+  const identity = makeIdentity();
+  const handle = await supervisor.getOrSpawn(supervisor.keyFor(identity), identity);
+  const run = supervisor.run(handle, { runId: "r1", threadId: "t", text: "hi" }, () => {});
+  const link = records[0]!.child.childLink;
+  link.send({ kind: "usage", runId: "r1", inputTokens: 10, outputTokens: 5, cost: 0, cacheRead: 0, cacheWrite: 700, provider: "p", model: "m" });
+  link.send({ kind: "done", runId: "r1" });
+  await run;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.cacheWrite, 700);
+  assert.equal(calls[0]!.cacheWrite1h, 700);
+  supervisor.dispose();
 });

@@ -236,6 +236,7 @@ test("analyzeImage: a successful call emits EmitLlmUsage with identity, provider
     tokensOut: 8,
     cacheRead: 0,
     cacheWrite: 0,
+    cacheWrite1h: 0,
     cost: 0,
     runId: "run-v1",
     // A parent-side call has no webui chat session of its own.

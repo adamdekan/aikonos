@@ -2304,6 +2304,9 @@ message EmitLlmUsageRequest {
   // valid.
   double quantity = 14;
   string unit     = 15;
+  // The part of cache_write kept for one hour instead of five minutes, which
+  // the provider bills at twice the input price.
+  int64 cache_write_1h = 16;
 }
 
 message EmitLlmUsageResponse {}

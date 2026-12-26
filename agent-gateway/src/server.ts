@@ -90,6 +90,7 @@ const supervisorDeps: SupervisorDeps = {
   cfg: {
     llmModel: cfg.llmModel,
     defaultTenantId: cfg.defaultTenantId,
+    promptCacheTtl: cfg.promptCacheTtl,
   },
 };
 

@@ -65,7 +65,7 @@ const CHILD_ENV_ALLOWLIST: ReadonlySet<string> = new Set([
   "AIKONOS_GATEWAY_THREAD_TTL_MS",
 ]);
 
-/** Returns an allowlist-only copy of env for the forked child (secrets absent from the allowlist are excluded by default, fail-closed) plus the injected AIKONOS_CHILD_ENTRY=1 marker and TSX_DISABLE_CACHE=1. */
+/** Returns an allowlist-only copy of env for the forked child (secrets absent from the allowlist are excluded by default, fail-closed) plus the injected AIKONOS_CHILD_ENTRY=1 marker, TSX_DISABLE_CACHE=1 and PI_CACHE_RETENTION=long. */
 export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {};
   for (const k of CHILD_ENV_ALLOWLIST) {
@@ -75,6 +75,7 @@ export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   }
   result["AIKONOS_CHILD_ENTRY"] = "1";
   result["TSX_DISABLE_CACHE"] = "1";
+  result["PI_CACHE_RETENTION"] = "long"; // applies only where the plan has longPromptCache
   return result;
 }
 
@@ -156,6 +157,8 @@ export interface ChildHandle {
   // compared against a fresh resolve so a grant added after spawn triggers a
   // respawn (Approach A) — without this a long-lived child serves a stale tool set.
   allowedToolNames: string[];
+  // The plan asks for one-hour prompt cache writes, which cost more.
+  longPromptCache?: boolean;
   // The system prompt the child was spawned with. Compared on each idle reuse
   // alongside allowedToolNames — a persona edit takes effect on the next idle
   // reuse after PLAN_RECHECK_MS (same timing semantics as tool-allowlist refresh).
@@ -355,6 +358,7 @@ export interface SupervisorDeps {
     tokensOut: number;
     cacheRead: number;
     cacheWrite: number;
+    cacheWrite1h: number;
     cost: number;
     runId: string;
     sessionId: string;
@@ -859,6 +863,9 @@ export class ChildSupervisor {
         tokensOut,
         cacheRead,
         cacheWrite,
+        // Taken from the plan, not from the child: with the long cache on, every
+        // write of the request is a one-hour write.
+        cacheWrite1h: handle.longPromptCache ? cacheWrite : 0,
         cost: usageNumber(msg.cost, MAX_USAGE_COST_PER_CALL, false),
         runId: String(msg.runId).slice(0, 256),
         sessionId,
@@ -1001,6 +1008,7 @@ export class ChildSupervisor {
         lastUsedAt: Date.now(),
         busy: false,
         allowedToolNames: plan.allowedToolNames,
+        longPromptCache: plan.longPromptCache === true,
         systemPrompt: plan.systemPrompt,
         credsFingerprint: credsFingerprint(creds),
         lastPlanCheckAt: Date.now(),
