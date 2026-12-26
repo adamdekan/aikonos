@@ -102,3 +102,24 @@ test("drain resets the pending-bytes counter so a later sub-cap burst does not o
 
   assert.equal(overflowCount, 0);
 });
+
+// The web console, the Windows app and external clients parse these frames by
+// hand, so an encoder upgrade must not change a byte. AG-UI 1.x drops null from
+// optional protocol fields; our own payloads must keep theirs.
+test("every event reaches the client exactly as sent, nulls in our payloads included", () => {
+  const sink = new FakeSink();
+  const sent: Record<string, unknown>[] = [];
+  const stream = new AGUIStream(sink, "thread-1", "run-1", { pingMs: 1_000, record: (e) => sent.push(e) });
+  stream.runStarted();
+  stream.custom("aikonos.subagent.spawned", { index: 0, task: "t", role: null, nested: [{ a: null }] });
+  stream.custom("aikonos.user", null);
+  stream.textDelta("hello");
+  stream.toolCall("call-1", "web.fetch", { url: null }, "Fetches a page");
+  stream.toolResult("call-1", "null", true);
+  stream.runFinished();
+  stream.runError("boom");
+  stream.stopHeartbeat();
+
+  assert.equal(new Set(sent.map((e) => e.type)).size, 11);
+  assert.deepEqual(sink.chunks.slice(1), sent.map((e) => `data: ${JSON.stringify(e)}\n\n`));
+});
