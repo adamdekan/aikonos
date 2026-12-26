@@ -122,8 +122,15 @@ func Publish(
 		}
 	}
 
+	// 0 (the proto default) means the current version: the workflow_publish chat
+	// tool tells the model to omit the version for that.
+	version := int(req.Version)
+	if version == 0 {
+		version = current.Version
+	}
+
 	// Load the target version to compute requires from its steps.
-	targetRow, err := publishStore.GetVersion(ctx, tenantID, lineageID, int(req.Version))
+	targetRow, err := publishStore.GetVersion(ctx, tenantID, lineageID, version)
 	if err != nil {
 		return nil, status.Errorf(codes.NotFound, "workflow version not found: %v", err)
 	}
@@ -148,9 +155,9 @@ func Publish(
 
 	// Publish — no rating gate; rating is informational only. Stores the bare
 	// (normalized) group ids so the read-time visibility match works.
-	if err := publishStore.PublishVersion(ctx, tenantID, lineageID, int(req.Version), groupIDs, updatedDefJSON); err != nil {
+	if err := publishStore.PublishVersion(ctx, tenantID, lineageID, version, groupIDs, updatedDefJSON); err != nil {
 		if errors.Is(err, db.ErrVersionNotFound) {
-			return nil, status.Errorf(codes.NotFound, "workflow version %d not found for lineage %s", req.Version, req.LineageId)
+			return nil, status.Errorf(codes.NotFound, "workflow version %d not found for lineage %s", version, req.LineageId)
 		}
 		logger.Error("Publish: PublishVersion failed", zap.Error(err))
 		return nil, status.Errorf(codes.Internal, "failed to publish workflow: %v", err)

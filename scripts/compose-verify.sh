@@ -372,6 +372,9 @@ else
     # frame or, when the failure happens before the stream starts, a plain
     # HTTP 409 error body — both prove the pipe works with a broken provider.
     ok "chat round-trip: pipe proven, provider broken (llm credentials unavailable — ${CHAT_BODY})"
+  elif grep -q '"type":"RUN_ERROR"' <<<"$CHAT_BODY"; then
+    # The gateway answered with the reason; show it instead of calling it silent.
+    bad "chat round-trip: run failed — $(grep -m1 '"type":"RUN_ERROR"' <<<"$CHAT_BODY" | cut -c1-400)"
   else
     bad "chat round-trip: no assistant text and no recognized error frame — silent no-response"
   fi
