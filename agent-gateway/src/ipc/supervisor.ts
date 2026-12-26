@@ -76,6 +76,11 @@ export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return result;
 }
 
+// How long a child handed out by getOrSpawn is kept for the run its caller is
+// about to start. Only a bound: run() ends the claim, and a caller that never
+// gets that far (a refused turn) must not pin the slot for good.
+const CLAIM_MS = 30_000;
+
 // Minimum interval between plan re-resolves for a reused child. Bounds the extra
 // south RPCs under bursty reuse (e.g. rapid interactive messages) while keeping
 // FGA grant changes near-live for reused children (Approach A).
@@ -360,6 +365,10 @@ export class ChildSupervisor {
   // F60: run ids in flight per child. The LLM-call budget is reset only when a
   // child goes from no run to one, so starting run B never zeroes live run A.
   private readonly activeRuns = new WeakMap<ChildHandle, Set<string>>();
+  // Expiry times of the claims getOrSpawn handed out and run() has not used yet.
+  // A caller awaits south RPCs between the two; without a claim the child looks
+  // idle in that gap, another user's spawn evicts it and the run never starts.
+  private readonly claims = new WeakMap<ChildHandle, number[]>();
   private readonly config: SupervisorConfig;
   private readonly reaper: ReturnType<typeof setInterval>;
 
@@ -402,10 +411,11 @@ export class ChildSupervisor {
     // under way: forkChild's children.set would otherwise overwrite the first
     // child, leaking it and its proxy registration.
     const racing = this.inFlight.get(key);
-    if (racing) return racing;
+    if (racing) return this.claimed(racing);
     const existing = this.children.get(key);
     if (existing) {
       existing.lastUsedAt = Date.now();
+      this.claim(existing);
       // Approach A: a long-lived child caches the FGA-derived tool allowlist from
       // spawn time, so a grant added since then would not take effect. Re-resolve
       // the plan and the provider credentials (throttled, idle-only) and respawn
@@ -421,14 +431,15 @@ export class ChildSupervisor {
           ]);
           const providerChanged = credsFingerprint(freshCreds) !== existing.credsFingerprint;
           if (
-            !existing.busy &&
+            // Our own claim is the one that may be there.
+            !this.inUse(existing, 1) &&
             (!sameToolSet(fresh.allowedToolNames, existing.allowedToolNames) ||
               fresh.systemPrompt !== existing.systemPrompt ||
               providerChanged)
           ) {
             // A concurrent caller already started the respawn during our awaits.
             const respawning = this.inFlight.get(key);
-            if (respawning) return respawning;
+            if (respawning) return this.claimed(respawning);
             const reason = providerChanged ? "llm provider changed" : "tool allowlist or persona changed";
             log.info({ key, reason }, "plan changed since spawn — respawning child");
             // Hold the slot this evict frees: the respawn below only registers
@@ -458,7 +469,9 @@ export class ChildSupervisor {
           log.warn({ key, err: String(err) }, "plan re-resolve failed — keeping existing child");
         }
       }
-      return existing;
+      if (this.children.get(key) === existing) return existing;
+      // It exited during the re-resolve, or a concurrent caller replaced it.
+      return this.getOrSpawn(key, identity, agentSpec);
     }
 
     return this.tracked(key, async () => {
@@ -466,6 +479,23 @@ export class ChildSupervisor {
       await this.enforceCapBefore(key, identity);
       return this.spawn(key, identity, agentSpec);
     });
+  }
+
+  private claim(handle: ChildHandle): void {
+    this.claims.set(handle, [...(this.claims.get(handle) ?? []), Date.now() + CLAIM_MS]);
+  }
+
+  private async claimed(spawning: Promise<ChildHandle>): Promise<ChildHandle> {
+    const handle = await spawning;
+    this.claim(handle);
+    return handle;
+  }
+
+  // inUse: a run is in flight on the child, or more than `own` callers are about
+  // to start one. Only a child that is not in use may be evicted.
+  private inUse(handle: ChildHandle, own = 0): boolean {
+    const now = Date.now();
+    return handle.busy || (this.claims.get(handle) ?? []).filter((t) => t > now).length > own;
   }
 
   // Runs fn and publishes its promise as the key's in-flight spawn before fn's
@@ -591,6 +621,7 @@ export class ChildSupervisor {
   }
 
   markIdle(handle: ChildHandle): void {
+    this.claims.delete(handle);
     handle.busy = false;
     handle.lastUsedAt = Date.now();
   }
@@ -606,6 +637,13 @@ export class ChildSupervisor {
     prompt: { runId: string; threadId: string; text: string; sessionId?: string; history?: ConvMessage[]; activateSkillName?: string; activateSkillNames?: string[]; userInstructions?: string },
     onEvent: (evt: TextDeltaEvent | ToolStartEvent | ToolEndEvent | UsageEvent | DoneEvent | ErrorEvent) => void,
   ): Promise<void> {
+    // Gone since getOrSpawn (crashed, or its agent was stopped). A message to it
+    // would be dropped and its exit event has already fired, so this run would
+    // wait forever.
+    if (this.children.get(handle.key)?.link !== handle.link) {
+      return Promise.reject(failedPreconditionError("The chat was restarted before it could answer. Please send your message again."));
+    }
+    this.claims.get(handle)?.shift();
     this.markBusy(handle);
     const { runId } = prompt;
     // The LLM-call budget is per RUN, but children are pooled and reused across
@@ -648,7 +686,9 @@ export class ChildSupervisor {
         // triggering Node's MaxListenersExceededWarning after ~10 concurrent runs.
         handle.link.offExit(exitHandler);
         runs.delete(runId);
-        this.markIdle(handle);
+        // Another run on this child keeps it busy.
+        handle.busy = runs.size > 0;
+        handle.lastUsedAt = Date.now();
         fn();
       };
 
@@ -720,7 +760,7 @@ export class ChildSupervisor {
   // The broker refuses its next tool call anyway; this ends the LLM loop too.
   evictIdleForAgent(agentId: string, reason: string, includeBusy = false): void {
     for (const [key, handle] of this.children) {
-      if ((handle.agentId === agentId || handle.agentId === `agent:${agentId}`) && (includeBusy || !handle.busy)) {
+      if ((handle.agentId === agentId || handle.agentId === `agent:${agentId}`) && (includeBusy || !this.inUse(handle))) {
         this.evict(key, reason);
       }
     }
@@ -958,6 +998,7 @@ export class ChildSupervisor {
       };
 
       this.children.set(key, handle);
+      this.claim(handle);
       // Release the reservation the instant the handle is countable. A window
       // where the key sits in BOTH maps inflates the count into the LRU branch,
       // and the arriving caller's victim would be this very child — killed
@@ -1030,7 +1071,7 @@ export class ChildSupervisor {
     const mine = [...this.children.values()].filter((h) => ownerOf(h) === owner);
     const live = mine.length + [...this.reserved.values()].filter((o) => o === owner).length;
     if (live >= perUser) {
-      const ownIdle = mine.filter((h) => !h.busy).sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
+      const ownIdle = mine.filter((h) => !this.inUse(h)).sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
       if (!ownIdle) {
         log.warn({ tenantId: identity.tenantId, userId: identity.userId, live }, "child refused: per-user pool share reached");
         throw new BranchQuotaError(perUser, "chats and subtasks");
@@ -1047,7 +1088,7 @@ export class ChildSupervisor {
 
     // Try to LRU-evict an idle child.
     const idleByAge = [...this.children.entries()]
-      .filter(([, h]) => !h.busy)
+      .filter(([, h]) => !this.inUse(h))
       .sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt);
 
     const victim = idleByAge[0];
@@ -1080,7 +1121,7 @@ export class ChildSupervisor {
   private reapIdle(): void {
     const now = Date.now();
     for (const [key, handle] of this.children) {
-      if (!handle.busy && now - handle.lastUsedAt >= this.config.childTtlMs) {
+      if (!this.inUse(handle) && now - handle.lastUsedAt >= this.config.childTtlMs) {
         this.evict(key, "idle TTL");
       }
     }
